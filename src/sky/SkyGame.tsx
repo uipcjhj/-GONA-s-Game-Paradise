@@ -14,7 +14,7 @@ import { newRewards, ackRewards } from './lobby';
 import { getSlot, lastSlot, putSlot, markContinue, finishStory, type Slot } from './story-save';
 import { achBadge, achDate, badgeSrc, MASTER_BADGE, DIFF_BADGE, FAM_BADGE } from './badges';
 import { pwa, onPwa, registerPwa, applyUpdate, promptInstall, precacheAll } from './pwa';
-import { ONLINE, account, signIn, signUp, signOut, deleteAccount, sync as cloudSync, setNickname as cloudNick, startPlay, reportStage, submitPlay, voidPlay, hasPlay, playNet, topBoard, myUserId, syncSoon, handleAuthRedirect, ensureOnline, linkEmail, emailLink, type BoardRow } from './online';
+import { ONLINE, account, signIn, signUp, signOut, deleteAccount, sync as cloudSync, setNickname as cloudNick, startPlay, reportStage, submitPlay, voidPlay, hasPlay, playNet, startStagePlay, submitStagePlay, voidStagePlay, hasStagePlay, stageNet, topBoard, myUserId, syncSoon, handleAuthRedirect, ensureOnline, linkEmail, emailLink, type BoardRow } from './online';
 import { THEME, familyText } from './theme';
 import { packPath } from './artpack';
 import { talkLines, talkMode, type TalkKey } from './story';
@@ -220,7 +220,7 @@ function SkyGameMain({ onExit }: { onExit: () => void }) {
   const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false);
   const [onlineRes, setOnlineRes] = useState<string>('');
-  const [olKind, setOlKind] = useState<'story' | 'weekly' | 'daily' | 'hunt'>('story');
+  const [olKind, setOlKind] = useState<'stage' | 'story' | 'weekly' | 'daily' | 'hunt'>('stage'); // stage = 스토리 STAGE 1~6 (주력) · story = ARCADE 완주
   const [olStage, setOlStage] = useState(1);
   const [olFam, setOlFam] = useState<FamilyId | ''>('');
   const [olRows, setOlRows] = useState<BoardRow[] | null | 'loading'>(null);
@@ -292,7 +292,7 @@ function SkyGameMain({ onExit }: { onExit: () => void }) {
   // 온라인 랭킹: 탭 · 보드 · 필터가 바뀔 때마다 다시 받기
   useEffect(() => {
     if (phase !== 'records' || !ONLINE || (UI2 ? rk2 !== 'online' : recTab !== 'online')) return;
-    const board = olKind === 'daily' ? `daily:${today()}` : olKind === 'hunt' ? `hunt:${olStage}:${diff}` : `story:${diff}`;
+    const board = olKind === 'daily' ? `daily:${today()}` : olKind === 'hunt' ? `hunt:${olStage}:${diff}` : olKind === 'story' ? `story:${diff}` : `stage:${olStage}:${diff}`; // weekly = 스토리 스테이지 주간
     let live = true;
     setOlRows('loading');
     void topBoard(board, olKind === 'weekly', olFam || undefined).then((r) => live && setOlRows(r));
@@ -420,10 +420,19 @@ function SkyGameMain({ onExit }: { onExit: () => void }) {
           const e = { score: sc, rank: r.rank, time: Math.round(r.time), fam: opts.fam, stage: r.stage, at: today() };
           const hn = huntRef.current;
           setOnlineRes('');
+          const rep = { stage: r.stage, time: r.time, hits: r.hits, bombsUsed: r.bombsUsed, bombsLeft: r.bombs, hp: r.hp, maxCombo: r.maxCombo, partsBroken: r.partsBroken, partsTotal: r.partsTotal, stageScore: r.stageScore, rank: r.rank ?? 'D' };
+          const olMsg = (o: { verified: boolean; place?: number; reason?: string; pending?: boolean }, label: string): string => (o.pending ? '연결이 끊겨 점수를 보관했어요 · 다시 연결되면 자동 제출' : o.verified ? `ONLINE · ${label}${o.place}위` : `온라인 기록 보류 (검증: ${o.reason})`);
+          const addOl = (m: string) => setOnlineRes((x) => (x ? `${x} / ${m}` : m));
+          // 스토리: 이 스테이지 점수로 스테이지별 랭킹 (클리어할 때마다 자동)
+          if (!hn && !dl) {
+            if (hasStagePlay()) void submitStagePlay(rep, sc).then((o) => o && addOl(olMsg(o, `STAGE ${r.stage === 6 ? 'FINAL' : r.stage} · `)));
+            else if (stageNet() === 'offline') addOl('오프라인 판 · 이 기기 기록만 저장 (온라인 랭킹 제외)');
+          }
+          // ARCADE 완주(스토리 FINAL) · MEMORY HUNT · 오늘의 도전: 런 세션 제출
           if (hasPlay()) {
-            reportStage({ stage: r.stage, time: r.time, hits: r.hits, bombsUsed: r.bombsUsed, bombsLeft: r.bombs, hp: r.hp, maxCombo: r.maxCombo, partsBroken: r.partsBroken, partsTotal: r.partsTotal, stageScore: r.stageScore, rank: r.rank ?? 'D' }, sc);
-            if (hn || dl || r.final) void submitPlay().then((o) => o && setOnlineRes(o.pending ? '연결이 끊겨 점수를 보관했어요 · 다시 연결되면 자동 제출' : o.verified ? `ONLINE · ${o.place}위 기록!` : `온라인 기록 보류 (검증: ${o.reason})`));
-          } else if ((hn || dl || r.final) && playNet() === 'offline') setOnlineRes('오프라인 판 · 이 기기 기록만 저장 (온라인 랭킹 제외)');
+            reportStage(rep, sc);
+            if (hn || dl || r.final) void submitPlay().then((o) => o && addOl(olMsg(o, hn || dl ? '' : 'ARCADE · ')));
+          } else if ((hn || dl) && playNet() === 'offline') addOl('오프라인 판 · 이 기기 기록만 저장 (온라인 랭킹 제외)');
           const sb = submit(hn ? huntBoard(r.stage, opts.diff) : stageBoard(r.stage, opts.diff), e);
           // 업적 깃발 · FINAL 클리어면 기념사진(동료 × 난이도) 획득
           const doneBefore = new Set([...missions(), ...achievements()].filter((m) => m.done).map((m) => m.id));
@@ -543,6 +552,8 @@ function SkyGameMain({ onExit }: { onExit: () => void }) {
 
   /** 스테이지 준비: 그림·BGM 을 먼저 불러온 뒤 엔진 시작 */
   const beginStage = useCallback((o: RunOpts) => {
+    // 스토리 모드: 스테이지마다 온라인 스테이지 랭킹용 서버 세션 (MEMORY HUNT · 오늘의 도전 · 전투 시범판은 제외)
+    if (!huntRef.current && !dailyRef.current && !COMBAT2) void startStagePlay(o.stage, o.diff, o.fam); else voidStagePlay();
     setRunOpts(o);
     setPhase('prep');
     const st = STAGES[o.stage - 1];
@@ -1549,12 +1560,12 @@ function SkyGameMain({ onExit }: { onExit: () => void }) {
         {(rk2 === 'stage' || rk2 === 'arcade' || rk2 === 'cont') && diffRow}
         {rk2 === 'online' && ONLINE && (
           <>
-            <div className="rk2-sub">{(['story', 'weekly', 'daily', 'hunt'] as const).map((k) => <button key={k} type="button" className={olKind === k ? 'on' : ''} onClick={() => { sfx('menuMove'); setOlKind(k); }}>{k === 'story' ? '역대' : k === 'weekly' ? '주간' : k === 'daily' ? '오늘' : '스테이지'}</button>)}</div>
+            <div className="rk2-sub">{(['stage', 'story', 'weekly', 'daily', 'hunt'] as const).map((k) => <button key={k} type="button" className={olKind === k ? 'on' : ''} onClick={() => { sfx('menuMove'); setOlKind(k); }}>{k === 'stage' ? '스토리' : k === 'story' ? 'ARCADE' : k === 'weekly' ? '주간' : k === 'daily' ? '오늘' : 'HUNT'}</button>)}</div>
             {olKind !== 'daily' && diffRow}
-            {olKind === 'hunt' && <div className="rk2-sub">{STAGES.map((st) => <button key={st.id} type="button" className={olStage === st.id ? 'on' : ''} onClick={() => setOlStage(st.id)}>{st.id === 6 ? 'F' : st.id}</button>)}</div>}
+            {(olKind === 'stage' || olKind === 'weekly' || olKind === 'hunt') && <div className="rk2-sub">{STAGES.map((st) => <button key={st.id} type="button" className={olStage === st.id ? 'on' : ''} onClick={() => setOlStage(st.id)}>{st.id === 6 ? 'F' : st.id}</button>)}</div>}
           </>
         )}
-        <p className="rk2-cap">{rk2 === 'stage' ? '스테이지별 최고 기록 · 이 기기' : rk2 === 'arcade' ? 'STAGE 1부터 이어하기 없이 완주 · 이 기기' : rk2 === 'cont' ? '체크포인트 · 이어하기로 진행한 기록 · 이 기기' : rk2 === 'daily' ? '오늘의 도전 · 최근 7일 · 이 기기' : olKind === 'weekly' ? '이번 주 · 서버 확인 기록' : olKind === 'daily' ? '오늘 · 서버 확인 기록' : olKind === 'hunt' ? 'MEMORY HUNT 스테이지별 · 서버 확인 기록' : 'ARCADE 연속 완주 · 서버 확인 기록'}</p>
+        <p className="rk2-cap">{rk2 === 'stage' ? '스테이지별 최고 기록 · 이 기기' : rk2 === 'arcade' ? 'STAGE 1부터 이어하기 없이 완주 · 이 기기' : rk2 === 'cont' ? '체크포인트 · 이어하기로 진행한 기록 · 이 기기' : rk2 === 'daily' ? '오늘의 도전 · 최근 7일 · 이 기기' : olKind === 'stage' ? `스토리 STAGE ${olStage === 6 ? 'FINAL' : olStage} · 그 스테이지 점수 · 서버 확인 기록` : olKind === 'weekly' ? `이번 주 · 스토리 STAGE ${olStage === 6 ? 'FINAL' : olStage} · 서버 확인 기록` : olKind === 'daily' ? '오늘 · 서버 확인 기록' : olKind === 'hunt' ? `MEMORY HUNT STAGE ${olStage === 6 ? 'FINAL' : olStage} (부가 모드) · 서버 확인 기록` : 'ARCADE 연속 완주 · 서버 확인 기록'}</p>
         <div className="recs-body">
           {rk2 === 'stage' && (
             <table className="recs-table">
@@ -1639,9 +1650,9 @@ function SkyGameMain({ onExit }: { onExit: () => void }) {
           {recTab === 'online' && (
             <div className="ol">
               <div className="ol-kinds">
-                {(['story', 'weekly', 'daily', 'hunt'] as const).map((k) => <button key={k} type="button" className={olKind === k ? 'on' : ''} onClick={() => { sfx('menuMove'); setOlKind(k); }}>{k === 'story' ? 'ARCADE 연속 완주' : k === 'weekly' ? '주간' : k === 'daily' ? '오늘의 도전' : '스테이지별'}</button>)}
+                {(['stage', 'story', 'weekly', 'daily', 'hunt'] as const).map((k) => <button key={k} type="button" className={`${olKind === k ? 'on' : ''}${k === 'stage' ? ' main' : ''}`} onClick={() => { sfx('menuMove'); setOlKind(k); }}>{k === 'stage' ? '스토리 스테이지' : k === 'story' ? 'ARCADE 완주' : k === 'weekly' ? '주간' : k === 'daily' ? '오늘의 도전' : 'MEMORY HUNT'}</button>)}
               </div>
-              {olKind === 'hunt' && <div className="ol-kinds">{STAGES.map((st) => <button key={st.id} type="button" className={olStage === st.id ? 'on' : ''} onClick={() => setOlStage(st.id)}>{st.id === 6 ? 'F' : st.id}</button>)}</div>}
+              {(olKind === 'stage' || olKind === 'weekly' || olKind === 'hunt') && <div className="ol-kinds ol-stages">{STAGES.map((st) => <button key={st.id} type="button" className={olStage === st.id ? 'on' : ''} onClick={() => setOlStage(st.id)}>{st.id === 6 ? 'F' : st.id}</button>)}</div>}
               <div className="ol-fams">
                 <button type="button" className={olFam === '' ? 'on' : ''} onClick={() => setOlFam('')}>전체</button>
                 {FAMILY.map((f) => <button key={f} type="button" className={olFam === f ? 'on' : ''} onClick={() => setOlFam(f)} style={{ backgroundImage: `url(${BASE}${packPath(`chars/${f}/face.png`)})` }} aria-label={FAM_KO[f]} />)}
@@ -1659,7 +1670,7 @@ function SkyGameMain({ onExit }: { onExit: () => void }) {
                   {olRows.length > 0 && myUserId() && !olRows.some((e) => e.user_id === myUserId()) && <li className="me"><b>—</b><span>나는 아직 TOP 100 밖</span><em /><small /></li>}
                   {(() => {
                     // 이 기기 기록(온라인 이전 점수 포함)은 서버가 검증할 수 없어 공식 순위에 넣지 않고 따로 표시 — 서버 기록보다 높을 때만
-                    const lb = olKind === 'hunt' ? huntBoard(olStage, diff) : olKind === 'story' ? `arcade:${diff}` : olKind === 'daily' ? dailyBoard(today()) : '';
+                    const lb = olKind === 'stage' ? stageBoard(olStage, diff) : olKind === 'hunt' ? huntBoard(olStage, diff) : olKind === 'story' ? `arcade:${diff}` : olKind === 'daily' ? dailyBoard(today()) : '';
                     if (!lb) return null;
                     const dev = Math.max(0, ...topOf(lb).filter((e) => !olFam || e.fam === olFam).map((e) => e.score));
                     const mine = olRows.find((e) => e.user_id === myUserId())?.score ?? 0;
@@ -1667,7 +1678,7 @@ function SkyGameMain({ onExit }: { onExit: () => void }) {
                   })()}
                 </ol>
               )}
-              <p className="ol-note">공식 랭킹 = 서버가 플레이 세션 · 실제 경과 시간 · 보너스 계산을 다시 확인한 기록만 · 이어하기를 쓴 판은 제출되지 않아요</p>
+              <p className="ol-note">공식 랭킹 = 서버가 플레이 세션 · 실제 경과 시간 · 보너스 계산을 다시 확인한 클리어 기록만 · 스토리 스테이지는 그 스테이지에서 얻은 점수로 비교 · ARCADE 완주는 이어하기 없이 STAGE 1~FINAL</p>
             </div>
           )}
           {recTab === 'daily' && (

@@ -35,7 +35,8 @@ Deno.serve(async (req) => {
   const wall = (Date.now() - new Date(s.started_at).getTime()) / 1000;
   if (!why && wall < playTime * 0.95) why = 'wall-clock';              // 게임 속 시간보다 실제 시간이 짧을 수 없음
   const last = b.stages[b.stages.length - 1];
-  const board = s.mode === 'story' ? `story:${s.diff}` : s.mode === 'hunt' ? `hunt:${s.stage}:${s.diff}` : `daily:${s.daily_date}`;
+  // story = ARCADE 완주(STAGE 1~FINAL 합계) · stage = 스토리 스테이지별(그 스테이지 점수만) · hunt = MEMORY HUNT · daily — 서로 다른 보드
+  const board = s.mode === 'story' ? `story:${s.diff}` : s.mode === 'stage' ? `stage:${s.stage}:${s.diff}` : s.mode === 'hunt' ? `hunt:${s.stage}:${s.diff}` : `daily:${s.daily_date}`;
   const { data: p } = await u.admin.from('sky_players').select('nickname').eq('user_id', u.userId).single();
   const { error } = await u.admin.from('sky_scores').insert({
     user_id: u.userId, session_id: s.id, nickname: p?.nickname ?? '모험가', mode: s.mode, board, stage: last?.stage ?? s.stage, diff: s.diff, fam: s.fam,

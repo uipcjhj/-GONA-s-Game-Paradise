@@ -1,7 +1,7 @@
 // 플레이 세션 발급: 출격 순간 서버 시간을 기록 → 점수 제출 때 실제 걸린 시간과 비교
 import { cors, json, requireUser } from '../_shared/auth.ts';
 
-const MODES = ['story', 'hunt', 'daily'];
+const MODES = ['story', 'stage', 'hunt', 'daily']; // story = ARCADE 완주 런 · stage = 스토리 스테이지 1개 (스테이지별 랭킹)
 const DIFFS = ['easy', 'normal', 'hard'];
 const FAMS = ['mom', 'dad', 'imo', 'samchon', 'halmeoni', 'halabeoji'];
 

@@ -292,6 +292,36 @@ export async function startPlay(mode: 'story' | 'hunt' | 'daily', stage: number,
     if (r.ok && s) { play = { session: (await r.json()).session, stages: [], total: 0, uid: s.userId, pid: s.profileId, at: Date.now() }; net = 'online'; }
   } catch { /* 오프라인 */ }
 }
+// 스토리 모드 스테이지별 랭킹: 스테이지를 시작할 때마다 그 스테이지 전용 서버 세션 → 클리어하면 그 스테이지 점수(구간 점수 + 보너스)만 제출
+//  · 누적 점수가 아니라 구간 점수라 후반 스테이지가 유리하지 않음 · 게임오버/이어하기로 끝난 스테이지는 제출 없음(클리어한 스테이지만)
+//  · ARCADE(완주) 런 세션(play)과 따로 — 두 랭킹이 섞이지 않음
+let stagePlay: Play | null = null;
+let stageNet_: 'online' | 'offline' | 'off' = 'off';
+export async function startStagePlay(stage: number, diff: Difficulty, fam: FamilyId): Promise<void> {
+  stagePlay = null;
+  stageNet_ = 'off';
+  if (!ONLINE || !activeProfile()) return;
+  stageNet_ = 'offline';
+  try {
+    if (!(await ensureOnline())) return;
+    const s = getSession();
+    const r = await req('/functions/v1/start-play', { method: 'POST', auth: true, body: JSON.stringify({ mode: 'stage', stage, diff, fam }) });
+    if (r.ok && s) { stagePlay = { session: (await r.json()).session, stages: [], total: 0, uid: s.userId, pid: s.profileId, at: Date.now() }; stageNet_ = 'online'; }
+  } catch { /* 오프라인 */ }
+}
+export function hasStagePlay(): boolean { return !!stagePlay; }
+export function stageNet(): 'online' | 'offline' | 'off' { return stageNet_; }
+export function voidStagePlay(): void { stagePlay = null; }
+/** 스테이지 클리어 → 그 스테이지 점수 제출 (네트워크 오류면 보관 후 자동 재제출) */
+export async function submitStagePlay(s: StageReport, stageTotal: number): Promise<SubmitResult | null> {
+  const p = stagePlay;
+  stagePlay = null;
+  if (!p) return null;
+  p.stages = [s]; p.total = stageTotal;
+  const r = await send(p);
+  if (r === 'retry') { savePending([...pendingList(), p]); return { verified: false, pending: true }; }
+  return r;
+}
 /** 이 판의 온라인 상태: online = 서버 세션 있음(공식 랭킹 대상) · offline = 출격 때 서버에 닿지 않음(기기 기록만) · off = 온라인 기능 없음 */
 export function playNet(): 'online' | 'offline' | 'off' { return net; }
 /** 스테이지 클리어 보고 (stageTotal = 그 스테이지 점수 + 보너스) */
