@@ -100,6 +100,8 @@ Deno.serve(async (req) => {
   const { data: s } = await u.admin.from('sky_play_sessions').select('*').eq('id', b.session).single();
   if (!s || s.user_id !== u.userId) return json({ error: 'session' }, 403);
   if (s.used_at) return json({ error: 'duplicate' }, 409);
+  // 네트워크가 끊겨 나중에 다시 보내는 판: 출격 후 48시간까지만 받음 (게임의 재제출 정책과 같음)
+  if (Date.now() - new Date(s.started_at).getTime() > 48 * 3600_000) return json({ error: 'expired' }, 410);
   // 세션 사용 처리 먼저 (같은 세션으로 동시에 두 번 보내도 한 번만 통과)
   const { data: used } = await u.admin.from('sky_play_sessions').update({ used_at: new Date().toISOString() }).eq('id', s.id).is('used_at', null).select('id');
   if (!used?.length) return json({ error: 'duplicate' }, 409);

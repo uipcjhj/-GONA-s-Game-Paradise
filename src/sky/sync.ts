@@ -111,7 +111,7 @@ export function backupBeforeLogin(): void {
     const snap: Record<string, string> = {};
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i)!;
-      if (key.startsWith(`${NS}.`) && !key.includes('.backup.')) snap[key] = localStorage.getItem(key)!;
+      if (key.startsWith(`${NS}.`) && !key.includes('.backup.') && !key.includes('.online')) snap[key] = localStorage.getItem(key)!; // 로그인 토큰은 백업에 넣지 않음
     }
     localStorage.setItem(k, JSON.stringify({ at: new Date().toISOString(), snap }));
   } catch {

@@ -14,7 +14,7 @@ import { newRewards, ackRewards } from './lobby';
 import { getSlot, lastSlot, putSlot, markContinue, finishStory, type Slot } from './story-save';
 import { achBadge, achDate, badgeSrc, MASTER_BADGE, DIFF_BADGE, FAM_BADGE } from './badges';
 import { pwa, onPwa, registerPwa, applyUpdate, promptInstall, precacheAll } from './pwa';
-import { ONLINE, account, signIn, signUp, signOut, deleteAccount, sync as cloudSync, setNickname as cloudNick, startPlay, reportStage, submitPlay, voidPlay, hasPlay, topBoard, myUserId, syncSoon, handleAuthRedirect, type BoardRow } from './online';
+import { ONLINE, account, signIn, signUp, signOut, deleteAccount, sync as cloudSync, setNickname as cloudNick, startPlay, reportStage, submitPlay, voidPlay, hasPlay, playNet, topBoard, myUserId, syncSoon, handleAuthRedirect, ensureOnline, linkEmail, emailLink, type BoardRow } from './online';
 import { THEME, familyText } from './theme';
 import { packPath } from './artpack';
 import { talkLines, talkMode, type TalkKey } from './story';
@@ -422,8 +422,8 @@ function SkyGameMain({ onExit }: { onExit: () => void }) {
           setOnlineRes('');
           if (hasPlay()) {
             reportStage({ stage: r.stage, time: r.time, hits: r.hits, bombsUsed: r.bombsUsed, bombsLeft: r.bombs, hp: r.hp, maxCombo: r.maxCombo, partsBroken: r.partsBroken, partsTotal: r.partsTotal, stageScore: r.stageScore, rank: r.rank ?? 'D' }, sc);
-            if (hn || dl || r.final) void submitPlay().then((o) => o && setOnlineRes(o.verified ? `ONLINE · ${o.place}위 기록!` : `온라인 기록 보류 (검증: ${o.reason})`));
-          }
+            if (hn || dl || r.final) void submitPlay().then((o) => o && setOnlineRes(o.pending ? '연결이 끊겨 점수를 보관했어요 · 다시 연결되면 자동 제출' : o.verified ? `ONLINE · ${o.place}위 기록!` : `온라인 기록 보류 (검증: ${o.reason})`));
+          } else if ((hn || dl || r.final) && playNet() === 'offline') setOnlineRes('오프라인 판 · 이 기기 기록만 저장 (온라인 랭킹 제외)');
           const sb = submit(hn ? huntBoard(r.stage, opts.diff) : stageBoard(r.stage, opts.diff), e);
           // 업적 깃발 · FINAL 클리어면 기념사진(동료 × 난이도) 획득
           const doneBefore = new Set([...missions(), ...achievements()].filter((m) => m.done).map((m) => m.id));
@@ -947,9 +947,9 @@ function SkyGameMain({ onExit }: { onExit: () => void }) {
                 <p className="prof-sub">온라인 계정 (여러 기기 동기화 · 공유 랭킹)</p>
                 {!ONLINE ? (
                   <p className="prof-note"><b>온라인 기능 · 서버 설정 필요</b><br />지금은 게스트로 플레이해요. 기록은 이 기기와 백업 코드로 지켜지고, 서버가 연결되면 계정으로 옮길 수 있어요.</p>
-                ) : acct ? (
+                ) : acct && !acct.anon ? (
                   <>
-                    <p className="prof-note">{acct.email} · ‘{prof.nick}’ 모험가와 연결됨</p>
+                    <p className="prof-note">{acct.email} · ‘{prof.nick}’ 모험가와 연결됨<br />다른 기기에서도 이 이메일로 로그인하면 기록이 이어져요</p>
                     <div className="prof-btns">
                       <button type="button" className="sky-btn" disabled={busy} onClick={() => { setBusy(true); void cloudSync().then((m) => { setBusy(false); setRecords(loadRecords()); setToast(m || '동기화 완료! (사진·배지는 합쳐지고 더 좋은 기록이 남아요)'); }); }}>지금 동기화</button>
                       <button type="button" className="sky-btn" onClick={() => { void signOut().then(() => { setAcct(null); setToast('로그아웃했어요 (기기 기록은 그대로)'); }); }}>로그아웃</button>
@@ -958,12 +958,22 @@ function SkyGameMain({ onExit }: { onExit: () => void }) {
                   </>
                 ) : (
                   <>
+                    <p className="prof-note ol-auto">{acct ? <>🌐 온라인 랭킹 자동 참여 중 · ‘{prof.nick}’<br />가입 없이 이 기기 브라우저에 연결돼 있어요. 브라우저 데이터를 지우거나 기기를 바꾸면 되찾기 어려우니, 아래에서 이메일을 연결해 두면 안전해요.</> : <>🌐 첫 출격 때 ‘{prof.nick}’ 이름으로 온라인 랭킹에 자동 참여해요 · 가입 필요 없음</>}</p>
+                    <p className="prof-sub">계정 연결하여 기록 보관 (선택)</p>
                     <input className="prof-in" type="email" value={email} placeholder="이메일" autoComplete="email" onChange={(e) => setEmail(e.target.value)} />
-                    <input className="prof-in" type="password" value={pw} placeholder="비밀번호 (6자 이상)" autoComplete="current-password" onChange={(e) => setPw(e.target.value)} />
                     <div className="prof-btns">
-                      <button type="button" className="sky-btn sky-btn-go" disabled={busy} onClick={() => { setBusy(true); void signIn(email, pw).then((m) => { setBusy(false); setAcct(account()); setRecords(loadRecords()); setToast(m || '로그인 · 동기화 완료!'); }); }}>로그인</button>
-                      <button type="button" className="sky-btn" disabled={busy} onClick={() => { setBusy(true); void signUp(email, pw).then((m) => { setBusy(false); setAcct(account()); setRecords(loadRecords()); setToast(m || '가입 완료! 이 모험가 기록을 올렸어요'); }); }}>가입</button>
+                      <button type="button" className="sky-btn sky-btn-go" disabled={busy || !/.+@.+\..+/.test(email)} onClick={() => { setBusy(true); void ensureOnline().then((ok) => ok ? linkEmail(email.trim()) : '서버에 닿지 않아요 · 잠시 뒤 다시 시도해 주세요').then((m) => { setBusy(false); setAcct(account()); setToast(m); }); }}>이메일 연결</button>
+                      <button type="button" className="sky-btn" disabled={busy || !/.+@.+\..+/.test(email)} onClick={() => { if (acct?.anon && !window.confirm('이미 연결한 계정으로 로그인하면 이 기기 기록이 그 계정에 합쳐져요. (지금까지의 익명 랭킹 기록은 그대로 남아요)')) return; setBusy(true); void emailLink(email.trim()).then((m) => { setBusy(false); setToast(m); }); }}>다른 기기 계정 불러오기</button>
                     </div>
+                    <details className="prof-more">
+                      <summary>비밀번호로 로그인 · 가입</summary>
+                      <input className="prof-in" type="password" value={pw} placeholder="비밀번호 (6자 이상)" autoComplete="current-password" onChange={(e) => setPw(e.target.value)} />
+                      <div className="prof-btns">
+                        <button type="button" className="sky-btn" disabled={busy} onClick={() => { if (acct?.anon && !window.confirm('이미 가진 계정으로 로그인하면 이 기기 기록이 그 계정에 합쳐져요. (지금까지의 익명 랭킹 기록은 그대로 남아요)')) return; setBusy(true); void signIn(email, pw).then((m) => { setBusy(false); setAcct(account()); setRecords(loadRecords()); setToast(m || '로그인 · 동기화 완료!'); }); }}>로그인</button>
+                        <button type="button" className="sky-btn" disabled={busy} onClick={() => { setBusy(true); void signUp(email, pw).then((m) => { setBusy(false); setAcct(account()); setRecords(loadRecords()); setToast(m || '가입 완료! 이 모험가 기록을 올렸어요'); }); }}>가입</button>
+                      </div>
+                      {acct && <button type="button" className="sky-btn prof-del" onClick={() => { if (window.confirm('온라인 랭킹 기록과 클라우드 저장을 지울까요? (이 기기 기록은 남아요)')) void deleteAccount().then((m) => { setAcct(null); setToast(m || '온라인 기록을 지웠어요'); }); }}>온라인 기록 삭제</button>}
+                    </details>
                   </>
                 )}
                 {toast && <p className="prof-toast">{toast}</p>}
