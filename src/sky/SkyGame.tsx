@@ -252,6 +252,8 @@ function SkyGameMain({ onExit }: { onExit: () => void }) {
   useEffect(() => onPwa(() => setPwaTick((n) => n + 1)), []);
   const [installOpen, setInstallOpen] = useState(false);
   const [profOpen, setProfOpen] = useState(false);
+  // 계정 연결 상태를 화면을 열 때마다 다시 확인 (메일 확인 링크로 들어와 나중에 모험가 프로필이 생긴 경우 등)
+  useEffect(() => { setAcct(account()); }, [profOpen, phase]);
   const [setOpen, setSetOpen] = useState(false); // 로비 설정 창
   const [badgeView, setBadgeView] = useState<string | null>(null); // 배지 확대
   /** 스토리 진행 방식: arcade = STAGE 1 부터 끊김 없는 연속 도전 · cont = 체크포인트/이어하기 · null = HUNT·DAILY */

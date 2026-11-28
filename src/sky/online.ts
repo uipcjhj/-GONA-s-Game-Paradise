@@ -43,7 +43,12 @@ function setSession(s: Session | null): void {
 export function account(): { email: string } | null {
   const s = getSession();
   const p = activeProfile();
+  // 메일 확인 링크를 게임을 처음 여는 브라우저에서 눌렀을 때: 그때는 모험가 프로필이 없어 로그인만 저장됨 → 첫 프로필이 생기면 그 모험가에 연결
+  if (s && p && !s.profileId) { setSession({ ...s, profileId: p.id }); void adoptProfile(p.nick); return { email: s.email }; }
   return s && p && s.profileId === p.id ? { email: s.email } : null;
+}
+async function adoptProfile(nick: string): Promise<void> {
+  try { await setNickname(nick); await sync(); } catch { /* 다음 로비 진입 때 다시 동기화 */ }
 }
 
 async function req(path: string, init: RequestInit & { auth?: boolean } = {}): Promise<Response> {
@@ -70,7 +75,9 @@ async function fresh(): Promise<Session | null> {
 
 // ───────── 계정 ─────────
 export async function signUp(email: string, password: string): Promise<string> {
-  const r = await req('/auth/v1/signup', { method: 'POST', body: JSON.stringify({ email, password }) });
+  // 확인 메일 링크가 가입한 그 페이지로 돌아오게 (Supabase 'Redirect URLs' 에 있는 주소만 허용 · 없으면 Site URL 로)
+  const back = encodeURIComponent(location.origin + location.pathname);
+  const r = await req(`/auth/v1/signup?redirect_to=${back}`, { method: 'POST', body: JSON.stringify({ email, password }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) return /already|registered|exists/i.test(`${j.msg ?? ''}${j.error_code ?? ''}`) ? '이미 가입한 이메일이에요 · 로그인해 주세요' : /rate|limit/i.test(`${j.msg ?? ''}${j.error_code ?? ''}`) ? '잠시 뒤 다시 시도해 주세요 (가입 요청이 많아요)' : (j.msg ?? j.error_description ?? '가입하지 못했어요');
   if (!j.access_token) return '메일함의 확인 링크를 누른 뒤 로그인해 주세요';
