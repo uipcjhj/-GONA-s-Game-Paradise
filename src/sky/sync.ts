@@ -32,13 +32,19 @@ const minDate = (a?: string, b?: string): string | undefined => (!a ? b : !b ? a
 export function mergeStore(a: SaveStore | null, b: SaveStore | null): SaveStore | null {
   if (!a) return b;
   if (!b) return a;
-  const out: SaveStore = { v: 2, boards: {}, daily: {} };
+  // 모르는 필드(앞으로 추가될 기록 등)도 버리지 않도록 양쪽을 먼저 펼쳐 둠
+  const out: SaveStore = { ...(b as object), ...(a as object), v: 2, boards: {}, daily: {} } as SaveStore;
   for (const k of new Set([...Object.keys(a.boards), ...Object.keys(b.boards)])) {
     const seen = new Set<string>();
-    out.boards[k] = [...(a.boards[k] ?? []), ...(b.boards[k] ?? [])]
+    const all = [...(a.boards[k] ?? []), ...(b.boards[k] ?? [])]
       .filter((e) => { const id = `${e.score}|${e.at}|${e.fam}|${e.stage}|${e.time ?? ''}|${e.nick ?? ''}`; if (seen.has(id)) return false; seen.add(id); return true; })
-      .sort((x, y) => y.score - x.score)
-      .slice(0, 10);
+      .sort((x, y) => y.score - x.score);
+    // 상위 10개 + (게임의 submit 과 같은 규칙) 최고 랭크 · 최단 시간 기록은 10등 밖이어도 남김
+    const keep = all.slice(0, 10);
+    const bestRank = all.reduce<Entry | null>((m, e) => (rankValue(e.rank) > rankValue(m?.rank) ? e : m), null);
+    const bestTime = all.reduce<Entry | null>((m, e) => (e.time != null && (m?.time == null || e.time < m.time) ? e : m), null);
+    for (const e of [bestRank, bestTime]) if (e && !keep.includes(e) && !keep.some((x) => (e === bestRank ? rankValue(x.rank) >= rankValue(e.rank) : x.time != null && x.time <= e.time!))) keep.push(e);
+    out.boards[k] = keep;
   }
   for (const k of new Set([...Object.keys(a.daily), ...Object.keys(b.daily)])) {
     const x = a.daily[k];
@@ -47,7 +53,7 @@ export function mergeStore(a: SaveStore | null, b: SaveStore | null): SaveStore 
   }
   const ca = a.col ?? { clears: {}, flags: {}, seen: {} };
   const cb = b.col ?? { clears: {}, flags: {}, seen: {} };
-  const col: NonNullable<SaveStore['col']> = { clears: {}, flags: {}, seen: {}, stages: {}, counts: {} };
+  const col: NonNullable<SaveStore['col']> = { ...(cb as object), ...(ca as object), clears: {}, flags: {}, seen: {}, stages: {}, counts: {} } as NonNullable<SaveStore['col']>;
   for (const k of new Set([...Object.keys(ca.clears), ...Object.keys(cb.clears)])) {
     const x = ca.clears[k];
     const y = cb.clears[k];
@@ -80,6 +86,39 @@ export function mergeRecords(a: RunRecords | null, b: RunRecords | null): RunRec
     out[d] = { score: Math.max(x.score, y.score), reach: Math.max(x.reach, y.reach), clear: x.clear || y.clear };
   }
   return out;
+}
+/** 병합 결과가 기기 기록을 하나도 잃지 않았는지 (서버 동기화가 기기에 쓰기 전 마지막 안전장치)
+ *  점수판 최고 점수 · 최고 랭크 · 최단 시간 / 사진·클리어·배지 깃발·본 사진 / 스테이지 기록 / 도달 기록 / 스토리 칸·완주 */
+export function coversLocal(m: SaveBundle, l: SaveBundle): string {
+  const lr = l.rec2, mr = m.rec2;
+  if (lr) {
+    if (!mr) return 'rec2';
+    for (const [k, list] of Object.entries(lr.boards ?? {})) {
+      const ml = mr.boards?.[k] ?? [];
+      const best = (xs: Entry[]) => ({ s: Math.max(0, ...xs.map((e) => e.score)), r: Math.max(0, ...xs.map((e) => rankValue(e.rank))), t: Math.min(1e9, ...xs.filter((e) => e.time != null).map((e) => e.time!)) });
+      const bl = best(list), bm = best(ml);
+      if (bm.s < bl.s || bm.r < bl.r || bm.t > bl.t) return `board ${k}`;
+    }
+    for (const g of ['clears', 'flags', 'seen', 'stages', 'counts'] as const) {
+      for (const [k, v] of Object.entries((lr.col?.[g] ?? {}) as Record<string, unknown>)) {
+        const mv = (mr.col?.[g] as Record<string, unknown> | undefined)?.[k];
+        if (mv == null || (v === true && mv !== true) || (typeof v === 'number' && typeof mv === 'number' && mv < v)) return `${g} ${k}`;
+      }
+    }
+    for (const k of Object.keys(lr.daily ?? {})) if (!mr.daily?.[k] || (lr.daily[k].cleared && !mr.daily[k].cleared)) return `daily ${k}`;
+  }
+  if (l.records) {
+    if (!m.records) return 'records';
+    for (const d of ['easy', 'normal', 'hard'] as const) {
+      const x = l.records[d], y = m.records[d];
+      if (x && (!y || y.score < x.score || y.reach < x.reach || (x.clear && !y.clear))) return `records ${d}`;
+    }
+  }
+  if (l.story) {
+    if (!m.story) return 'story';
+    for (const m2 of ['arcade', 'cont'] as const) for (const [k, f] of Object.entries(l.story[m2] ?? {})) if (!m.story[m2]?.[k] || m.story[m2][k].score < f.score) return `story ${m2} ${k}`;
+  }
+  return '';
 }
 export function mergeBundle(a: SaveBundle | null, b: SaveBundle | null): SaveBundle {
   return { schema: 3, rec2: mergeStore(a?.rec2 ?? null, b?.rec2 ?? null), records: mergeRecords(a?.records ?? null, b?.records ?? null), story: mergeStory(a?.story, b?.story) };

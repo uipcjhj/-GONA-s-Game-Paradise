@@ -802,6 +802,7 @@ body.sky-hub-on .hub-back { display: none; }
 .ol-note { margin: 2px 0 0; font-size: 9px; line-height: 1.5; color: #8a80c0; text-align: center; word-break: keep-all; }
 .ol-list li.top1 b, .ol-list li.top2 b, .ol-list li.top3 b { font-size: 14px; }
 .ol-list li.me { background: rgba(255, 216, 74, 0.18); outline: 1px solid #ffd84a; }
+.ol-list li.local { opacity: 0.85; border-top: 2px dashed #3a2f7a; color: #cfc4ff; } .ol-list li.local em { white-space: normal; word-break: keep-all; }
 /* ───── PWA ───── */
 .pwa-update, .pwa-install { display: block; margin: 0 auto; padding: 3px 10px; font: 700 10px 'Galmuri11', monospace; border: 2px solid #120a26; cursor: pointer; }
 .pwa-update { color: #1a0a2e; background: #ffe34a; animation: spready 0.6s steps(2) infinite; }

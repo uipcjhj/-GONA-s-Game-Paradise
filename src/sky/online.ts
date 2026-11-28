@@ -9,7 +9,7 @@
  */
 import { NS, PREVIEW } from './ns';
 import { activeProfile, profileKey } from './profile';
-import { backupBeforeLogin, mergeBundle, type SaveBundle } from './sync';
+import { backupBeforeLogin, coversLocal, mergeBundle, type SaveBundle } from './sync';
 import type { Difficulty } from './stages';
 import type { FamilyId } from './engine';
 import type { Rank } from './rank';
@@ -261,7 +261,11 @@ export async function sync(): Promise<string> {
     if (!r.ok) return '서버에 닿지 않아요 (기기 기록은 안전해요)';
     const rows = (await r.json()) as { bundle: SaveBundle; rev: number }[];
     const remote = rows[0] ?? null;
-    const merged = mergeBundle(localBundle(), remote?.bundle ?? null);
+    const local = localBundle();
+    const merged = mergeBundle(local, remote?.bundle ?? null);
+    // 안전장치: 병합 결과가 이 기기 기록을 하나라도 잃으면 기기에 쓰지도 올리지도 않음 (기기 기록 그대로)
+    const lost = coversLocal(merged, local);
+    if (lost) { console.warn('[sky-online] 동기화 중단 · 기기 기록 보호', lost); return '기기 기록을 지키려고 이번 동기화를 건너뛰었어요 (기기 기록은 그대로)'; }
     writeLocal(merged);
     const put = await req('/rest/v1/rpc/sky_save_put', { method: 'POST', auth: true, body: JSON.stringify({ p_bundle: merged, p_rev: remote?.rev ?? 0 }) });
     const rev = put.ok ? Number(await put.json()) : -1;

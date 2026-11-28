@@ -1657,6 +1657,14 @@ function SkyGameMain({ onExit }: { onExit: () => void }) {
                     </li>
                   ))}
                   {olRows.length > 0 && myUserId() && !olRows.some((e) => e.user_id === myUserId()) && <li className="me"><b>—</b><span>나는 아직 TOP 100 밖</span><em /><small /></li>}
+                  {(() => {
+                    // 이 기기 기록(온라인 이전 점수 포함)은 서버가 검증할 수 없어 공식 순위에 넣지 않고 따로 표시 — 서버 기록보다 높을 때만
+                    const lb = olKind === 'hunt' ? huntBoard(olStage, diff) : olKind === 'story' ? `arcade:${diff}` : olKind === 'daily' ? dailyBoard(today()) : '';
+                    if (!lb) return null;
+                    const dev = Math.max(0, ...topOf(lb).filter((e) => !olFam || e.fam === olFam).map((e) => e.score));
+                    const mine = olRows.find((e) => e.user_id === myUserId())?.score ?? 0;
+                    return dev > mine ? <li className="local"><b>📱</b><span>{String(dev).padStart(8, '0')}</span><em>내 기기 최고 기록 · 서버 미검증 (공식 순위 제외)</em><small /></li> : null;
+                  })()}
                 </ol>
               )}
               <p className="ol-note">공식 랭킹 = 서버가 플레이 세션 · 실제 경과 시간 · 보너스 계산을 다시 확인한 기록만 · 이어하기를 쓴 판은 제출되지 않아요</p>

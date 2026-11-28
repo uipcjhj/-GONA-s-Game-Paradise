@@ -51,15 +51,18 @@ for f in sorted(set(core) | {x for x in shell if x not in ('./', 'manifest.webma
 ver = _h.hexdigest()[:10]
 json.dump({'version': ver, 'core': core}, open(f'{D}/pwa/core.json', 'w'))
 
+# 캐시 이름 접두어: 정식 주소는 예전과 같은 'gona-sky-' (옛 버전 캐시 정리) · 다른 주소(미리보기 등)는 주소별로 달리 → 서로의 오프라인 캐시를 지우지 않음
+CPRE = 'gona-sky-' if PBASE == '/GoNa/sky-adventure/' else 'gona-sky' + re.sub(r'[^A-Za-z0-9]', '', PBASE) + '-'
 sw = f"""/* GONA's Sky Adventure Service Worker — 자동 생성 (tools/sky-pwa.py) · 버전 {ver} */
 const VER = '{ver}';
 const SHELL = {json.dumps(shell)};
-const CACHE = 'gona-sky-' + VER;
+const PRE = '{CPRE}';
+const CACHE = PRE + VER;
 self.addEventListener('install', (e) => {{
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));   // 새 버전: 기다렸다가 화면의 '업데이트' 버튼으로 교체
 }});
 self.addEventListener('activate', (e) => {{
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('gona-sky-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith(PRE) && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 }});
 self.addEventListener('message', (e) => {{
   if (e.data === 'skip-waiting') self.skipWaiting();
