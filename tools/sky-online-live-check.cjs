@@ -56,7 +56,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await p.tap('.recs-tabs button:has-text("온라인")');
     if (kind) await p.tap(`.ol-kinds button:has-text("${kind}")`);
     if (stage) await p.tap(`.ol-kinds:nth-of-type(2) button:has-text("${stage}")`);
-    await p.waitForSelector('.ol-list li, .ol-msg', { timeout: 20000 }); await sleep(600);
+    await p.waitForFunction(() => document.querySelector('.ol-list li') || [...document.querySelectorAll('.ol-msg')].some((e) => !e.innerText.includes('불러오는')), null, { timeout: 20000 }); await sleep(400);
     return p.$$eval('.ol-list li', (e) => e.map((x) => x.className + ':' + x.innerText.replace(/\s+/g, ' ')));
   };
 
@@ -94,6 +94,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   }
   const playSec = Math.round((Date.now() - tPlay) / 1000);
   await p.waitForSelector('.res', { timeout: 20000 }).catch(() => {});
+  await sleep(4500); // 결과 화면 자동 동기화(3초) 뒤
   let ol = '';
   for (let i = 0; i < 30 && !ol; i++) { ol = await p.$eval('.res-new.online', (e) => e.innerText).catch(() => ''); await sleep(500); }
   await p.screenshot({ path: `${out}/A4-result-393x636.png` });

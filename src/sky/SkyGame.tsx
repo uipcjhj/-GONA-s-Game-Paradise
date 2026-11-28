@@ -431,6 +431,7 @@ function SkyGameMain({ onExit }: { onExit: () => void }) {
           setFlags({ 'nobomb-s1': r.stage === 1 && r.bombsUsed === 0, nomiss: r.hits === 0, rankS: r.rank === 'S', allparts: r.partsTotal > 0 && r.partsBroken === r.partsTotal });
           if (r.final && !dl && !hn) { setPhoto({ fam: opts.fam, diff: opts.diff, ...recordClear(opts.fam, opts.diff, r.score, r.rank) }); setCer(true); }
           else setPhoto(null);
+          syncSoon(); // 스테이지 기록 · 사진 · 배지를 결과 화면에서 바로 클라우드로 (로비까지 기다리지 않음)
           { const nb = achievements().filter((a) => a.done && !doneBefore.has(a.id)).length; if (nb) window.setTimeout(() => sfx('gaugeFull', 0.45), 1700); }
           setUnlocks([...(!dl && got.isNew ? [`NEW PHOTO · ${FAM_KO[opts.fam]} × ${THEME.stages[r.stage - 1]?.bossName ?? ''} (${opts.diff.toUpperCase()})`] : []), ...missions().filter((m) => m.done && !doneBefore.has(m.id)).map((m) => `MISSION CLEAR · ${m.name} ${'★'.repeat(m.stars)}`), ...achievements().filter((a) => a.done && !doneBefore.has(a.id)).map((a) => `NEW BADGE · ${a.name}`)]);
           if (dl) {

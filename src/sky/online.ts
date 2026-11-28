@@ -138,8 +138,12 @@ let syncT = 0;
 export function syncSoon(): void {
   if (!ONLINE || !account()) return;
   window.clearTimeout(syncT);
-  syncT = window.setTimeout(() => { void sync().catch(() => {}); }, 3000);
+  syncT = window.setTimeout(() => { syncT = 0; void sync().catch(() => {}); }, 3000);
 }
+// 앱을 내리거나 닫을 때 기다리던 동기화를 바로 보냄 (3초 안에 나가도 기록이 클라우드에 남게)
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && syncT) { window.clearTimeout(syncT); syncT = 0; void sync().catch(() => {}); }
+});
 /** 받기 → 병합 → 기기에 저장 → 올리기 (충돌이면 최대 3번 다시) · 실패해도 기기 기록은 그대로 */
 export async function sync(): Promise<string> {
   if (!account()) return '로그인한 모험가가 아니에요';
