@@ -67,7 +67,7 @@ const board = async (b) => (await api(`/rest/v1/sky_leaderboard?select=user_id,n
   chk('B: 다른 기기 STAGE 1 클리어 → 자동 등록', /ONLINE · STAGE 1 · \d+위/.test(b1.ol) && s1.some((r) => r.user_id === uB), b1.ol);
   const rankOf = (u) => s1.findIndex((r) => r.user_id === u) + 1;
   const shown = (ol) => +(ol.match(/STAGE 1 · (\d+)위/) || [])[1];
-  chk('STAGE 1 보드: A·B·C 점수 순 정렬 · 결과 화면 순위가 서버 순위와 맞음 (제출 순서상 그 순간 기준)', s1.length === 3 && s1[0].score >= s1[1].score && s1[1].score >= s1[2].score && [a1, b1, c1].every((x) => shown(x.ol) >= 1 && shown(x.ol) <= 3), s1.map((r) => `${r.nickname} ${r.score}`).join(' > ') + ` · 화면 A${shown(a1.ol)} B${shown(b1.ol)} C${shown(c1.ol)} / 서버 A${rankOf(uA)} B${rankOf(uB)} C${rankOf(uC)}`);
+  chk('STAGE 1 보드: A·B·C 점수 순 정렬 · 결과 화면 순위가 서버 순위와 맞음 (제출 순서상 그 순간 기준)', s1.length >= 3 && s1[0].score >= s1[1].score && s1[1].score >= s1[2].score && [a1, b1, c1].every((x) => shown(x.ol) >= 1 && shown(x.ol) <= 3), s1.map((r) => `${r.nickname} ${r.score}`).join(' > ') + ` · 화면 A${shown(a1.ol)} B${shown(b1.ol)} C${shown(c1.ol)} / 서버 A${rankOf(uA)} B${rankOf(uB)} C${rankOf(uC)}`);
   chk('스테이지 점수 = 그 스테이지 구간 점수 (누적 아님 · 1스테이지 보드에 FINAL 누적 없음)', s1.every((r) => r.stage === 1 && r.score < 400000), s1.map((r) => r.score).join(','));
   // C: STAGE 2 게임오버
   await C.p.evaluate(() => window.__skyFlow.nextStage());
@@ -85,15 +85,18 @@ const board = async (b) => (await api(`/rest/v1/sky_leaderboard?select=user_id,n
   const fx = await api('/functions/v1/submit-score', { method: 'POST', headers: T, body: JSON.stringify({ session: fs1.j?.session, stages: [{ ...fake, stage: 4 }], total: 1 }) });
   const s3 = await board('stage:3:normal');
   chk('위조(너무 빠른 클리어) → 비공식 · 같은 판 중복 제출 거절 · 랭킹에 없음', f1.j?.verified === false && f2.s === 409 && fx.s === 409 && !s3.some((r) => r.user_id === uC), `${JSON.stringify(f1.j)} · 중복 ${f2.s}`);
-  // A: STAGE 2 → FINAL 연속
+  // A: STAGE 2 → FINAL 연속 (SHORT=1 이면 건너뜀: 배포 후 실사이트 빠른 확인)
+  const SHORT = process.env.SHORT === '1';
   const aRes = [a1];
-  for (let n = 2; n <= 6; n++) { await A.p.evaluate(() => window.__skyFlow.nextStage()); const r = await playStage(A, n); aRes.push(r); console.log(`A STAGE ${n}: ${r.ol} · ${r.sec}초`); }
-  for (let n = 2; n <= 6; n++) { const b = await board(`stage:${n}:normal`); chk(`A: STAGE ${n === 6 ? 'FINAL' : n} 클리어 → 그 스테이지 보드 자동 등록 · 결과 화면 순위`, new RegExp(`ONLINE · STAGE ${n === 6 ? 'FINAL' : n} · \\d+위`).test(aRes[n - 1].ol) && b.some((r) => r.user_id === uA && r.stage === n), `${aRes[n - 1].ol} · ${aRes[n - 1].sec}초`); }
+  if (!SHORT) for (let n = 2; n <= 6; n++) { await A.p.evaluate(() => window.__skyFlow.nextStage()); const r = await playStage(A, n); aRes.push(r); console.log(`A STAGE ${n}: ${r.ol} · ${r.sec}초`); }
+  if (!SHORT) for (let n = 2; n <= 6; n++) { const b = await board(`stage:${n}:normal`); chk(`A: STAGE ${n === 6 ? 'FINAL' : n} 클리어 → 그 스테이지 보드 자동 등록 · 결과 화면 순위`, new RegExp(`ONLINE · STAGE ${n === 6 ? 'FINAL' : n} · \\d+위`).test(aRes[n - 1].ol) && b.some((r) => r.user_id === uA && r.stage === n), `${aRes[n - 1].ol} · ${aRes[n - 1].sec}초`); }
+  if (!SHORT) {
   const arc = await board('story:normal');
   chk('A: STAGE 1~FINAL 이어하기 없이 완주 → ARCADE 종합 보드 등록 (스테이지 보드와 따로)', /ARCADE · \d+위/.test(aRes[5].ol) && arc.length === 1 && arc[0].user_id === uA, `${aRes[5].ol} · ARCADE ${arc.map((r) => r.score).join(',')}`);
   const sumStages = (await Promise.all([1, 2, 3, 4, 5, 6].map((n) => board(`stage:${n}:normal`)))).map((b) => b.find((r) => r.user_id === uA)?.score || 0).reduce((x, y) => x + y, 0);
   chk('ARCADE 점수 = 스테이지 점수 합 (같은 판 · 서버 재계산)', arc[0] && Math.abs(arc[0].score - sumStages) === 0, `${arc[0]?.score} vs ${sumStages}`);
   chk('B·C 는 완주하지 않아 ARCADE 보드에 없음 · MEMORY HUNT 보드와도 섞이지 않음', !arc.some((r) => r.user_id === uB || r.user_id === uC) && (await board('hunt:1:normal')).length === 0);
+  }
   // 랭킹 화면 (A · 393×636 / C · 390×844)
   for (const W of [A, C]) {
     await W.p.goto(SITE + '?skytest'); await W.p.waitForSelector('.ttl-start'); await W.p.tap('.ttl-start'); await W.p.waitForSelector('.lob-story');
@@ -101,8 +104,8 @@ const board = async (b) => (await api(`/rest/v1/sky_leaderboard?select=user_id,n
     await W.p.waitForFunction(() => { const ok = !document.body.innerText.includes('불러오는') && (document.querySelector('.ol-list li') || document.querySelector('.ol-msg')); window.__olOk = ok ? (window.__olOk || 0) + 1 : 0; return window.__olOk >= 3; }, null, { timeout: 30000, polling: 300 }); await sleep(500);
     const rows = await W.p.$$eval('.ol-list li', (e) => e.map((x) => x.className + ':' + x.innerText.replace(/\s+/g, ' ')));
     await W.p.screenshot({ path: `${out}/${W.tag}-ranking-stage1.png` });
-    chk(`${W.tag} 랭킹 메뉴: 기본 = 스토리 STAGE 1 · 세 명 순위 · 내 기록 강조`, rows.length === 3 && rows.some((r) => r.includes('me')), rows.join(' | '));
-    if (W === A) {
+    chk(`${W.tag} 랭킹 메뉴: 기본 = 스토리 STAGE 1 · 세 명 순위 · 내 기록 강조`, rows.filter((r) => /스토리[ABC]/.test(r)).length === 3 && rows.some((r) => r.includes('me')), rows.join(' | '));
+    if (W === A && !SHORT) {
       await A.p.tap('.ol-stages button:has-text("F")'); await sleep(1500);
       const rf = await A.p.$$eval('.ol-list li', (e) => e.map((x) => x.innerText.replace(/\s+/g, ' ')));
       await A.p.screenshot({ path: `${out}/A-ranking-final.png` });
