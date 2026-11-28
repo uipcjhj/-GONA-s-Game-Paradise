@@ -38,14 +38,16 @@ interface Session { access: string; refresh: string; exp: number; userId: string
 type SessionMap = Record<string, Session>;
 function readMap(): SessionMap {
   try {
-    const m = JSON.parse(localStorage.getItem(SESSIONS_KEY) ?? 'null') as SessionMap | null;
-    if (m) return m;
-    // 한 번만: 예전 단일 세션을 그 모험가 칸으로 옮김 (정식 계정 로그인 유지)
+    const m = (JSON.parse(localStorage.getItem(SESSIONS_KEY) ?? 'null') as SessionMap | null) ?? {};
+    // 예전 단일 세션(업데이트 전 정식 계정 로그인)이 남아 있으면 언제든 그 모험가 칸으로 옮김 (그 칸이 비어 있을 때만 · 옮긴 뒤 예전 키 삭제)
     const old = JSON.parse(localStorage.getItem(SESSION_KEY) ?? 'null') as Session | null;
-    const n: SessionMap = old ? { [old.profileId || '_pending']: old } : {};
-    localStorage.setItem(SESSIONS_KEY, JSON.stringify(n));
-    if (old) localStorage.removeItem(SESSION_KEY);
-    return n;
+    if (old) {
+      const id = old.profileId || '_pending';
+      if (!m[id]) m[id] = old;
+      localStorage.removeItem(SESSION_KEY);
+      localStorage.setItem(SESSIONS_KEY, JSON.stringify(m));
+    }
+    return m;
   } catch { return {}; }
 }
 function writeMap(m: SessionMap): void { try { localStorage.setItem(SESSIONS_KEY, JSON.stringify(m)); } catch { /* 무시 */ } }
@@ -209,7 +211,8 @@ async function afterLogin(j: { access_token: string; refresh_token: string; expi
   backupBeforeLogin(); // 처음 로그인 전 기기 기록을 따로 보관
   setSession({ access: j.access_token, refresh: j.refresh_token, exp: Date.now() + j.expires_in * 1000, userId: j.user.id, email, profileId: profileId ?? p?.id ?? '', rev: 0 });
   if (!p) return; // 프로필이 생기면 그때 닉네임 · 동기화 (getSession 의 '_pending' 연결)
-  await req('/rest/v1/sky_players', { method: 'POST', auth: true, headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ user_id: j.user.id, nickname: (p.nick ?? '모험가').slice(0, 10) }) });
+  // 처음 만든 ID 면 지금 모험가 닉네임으로 · 이미 있는 계정이면 서버 닉네임 그대로 (이름은 '이름 바꾸기' 때만 바뀜)
+  await req('/rest/v1/sky_players', { method: 'POST', auth: true, headers: { Prefer: 'resolution=ignore-duplicates' }, body: JSON.stringify({ user_id: j.user.id, nickname: (p.nick ?? '모험가').slice(0, 10) }) });
   await sync();
 }
 export async function signOut(): Promise<void> {
