@@ -1,4 +1,4 @@
-/* STAGE 5 파괴 지형 — 정식 게임 흐름(?combat=2)에서 검사: 등장 · 명중 · HP 감소 · 균열 단계 · 파괴(조각) · 점수 · 기존 기록 보존 · FPS
+/* STAGE 5 파괴 지형 — 정식 게임 흐름(플래그 없음 · COMBAT=1 이면 ?combat=2 시범판)에서 검사: 등장 · 명중 · HP 감소 · 균열 단계 · 파괴(조각) · 점수 · 기존 기록 보존 · FPS
  * 사용: NODE_PATH=$(npm root -g) node tools/sky-stage5-terrain-check.cjs <url(끝 /)> <outdir> [w] [h] [video=0]
  */
 const { chromium } = require('playwright');
@@ -12,7 +12,7 @@ const [url, out, w = '393', h = '636', VIDEO = '0'] = process.argv.slice(2);
   await ctx.addInitScript((seed) => { if (!sessionStorage.getItem('s')) { for (const [k, v] of Object.entries(seed)) localStorage.setItem(k, v); sessionStorage.setItem('s', '1'); } }, SEED);
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
   const res = []; const ok = (n, c, x = '') => res.push(`${c ? 'PASS' : 'FAIL'} · ${n}${x ? ' — ' + x : ''}`);
-  await p.goto(url + '?combat=2&skytest');
+  await p.goto(url + (process.env.COMBAT === '1' ? '?combat=2&skytest' : '?skytest'));
   await p.waitForSelector('.ttl-start', { timeout: 60000 });
   await p.evaluate(() => window.__skyFlow.start(5, 'normal', 'mom'));
   await p.waitForFunction(() => window.__sky && window.__sky.debug, null, { timeout: 30000 });
@@ -35,9 +35,9 @@ const [url, out, w = '393', h = '636', VIDEO = '0'] = process.argv.slice(2);
   ok('FPS (에뮬레이터)', Math.min(...f) >= 50, `최저 ${Math.min(...f)} · 평균 ${Math.round(f.reduce((a, c) => a + c, 0) / f.length)}`);
   const kept = await p.evaluate((keys) => Object.fromEntries(keys.map((k) => [k, localStorage.getItem(k)])), ['gona.skyadv.rec2']);
   const rec = JSON.parse(kept['gona.skyadv.rec2']);
-  ok('기존 ARCADE 기록 그대로 (시범판은 공식 보드에 안 올라감)', rec.boards['arcade:normal']?.[0]?.score === 1650000 && rec.boards['arcade:normal'].length === 1);
+  ok('기존 ARCADE 기록 그대로 (중간 스테이지 시작은 ARCADE 보드에 안 올라감)', rec.boards['arcade:normal']?.[0]?.score === 1650000 && rec.boards['arcade:normal'].length === 1);
   ok('콘솔 오류 없음', errs.length === 0, errs.slice(0, 2).join(' | '));
   console.log(res.join('\n') + `\n${res.filter((x) => x.startsWith('PASS')).length}/${res.length} PASS`);
-  const v = p.video(); await ctx.close(); if (v) fs.renameSync(await v.path(), `${out}/stage5-combat2-${w}x${h}.webm`);
+  const v = p.video(); await ctx.close(); if (v) fs.renameSync(await v.path(), `${out}/stage5-${w}x${h}.webm`);
   await b.close();
 })();

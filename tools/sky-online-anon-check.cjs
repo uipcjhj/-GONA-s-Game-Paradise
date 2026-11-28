@@ -39,7 +39,7 @@ const api = async (p, init = {}) => { const r = await fetch(SKY_URL + p, { ...in
   const ranking = async (p) => {
     await p.tap('.lob-nav button:nth-child(3)'); await p.tap('.recs-tabs button:has-text("온라인")');
     await p.tap('.ol-kinds button:has-text("스테이지별")'); await p.tap('.ol-kinds:nth-of-type(2) button:has-text("1")');
-    await p.waitForFunction(() => document.querySelector('.ol-list li') || [...document.querySelectorAll('.ol-msg')].some((e) => !e.innerText.includes('불러오는')), null, { timeout: 20000 }); await sleep(400);
+    await p.waitForFunction(() => { const ok = !document.body.innerText.includes('불러오는') && (document.querySelector('.ol-list li') || document.querySelector('.ol-msg')); window.__olOk = ok ? (window.__olOk || 0) + 1 : 0; return window.__olOk >= 3; }, null, { timeout: 30000, polling: 300 }); await sleep(400);
     return p.$$eval('.ol-list li', (e) => e.map((x) => x.className + ':' + x.innerText.replace(/\s+/g, ' ')));
   };
   const playHunt1 = async (p, tag, shot) => {

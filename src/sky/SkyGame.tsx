@@ -409,7 +409,7 @@ function SkyGameMain({ onExit }: { onExit: () => void }) {
       canvasRef.current,
       assets,
       stageArt,
-      { ...runOpts, terrain: COMBAT2 },
+      { ...runOpts, terrain: true }, // STAGE 5 굳은 응가 바위(파괴 지형) — 정식 게임 전체 적용 (엔진이 STAGE 5 에서만 켬)
       (r) => {
         setResult(r);
         const dl = dailyRef.current;

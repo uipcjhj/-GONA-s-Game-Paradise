@@ -98,7 +98,7 @@ const board = async (b) => (await api(`/rest/v1/sky_leaderboard?select=user_id,n
   for (const W of [A, C]) {
     await W.p.goto(SITE + '?skytest'); await W.p.waitForSelector('.ttl-start'); await W.p.tap('.ttl-start'); await W.p.waitForSelector('.lob-story');
     await W.p.tap('.lob-nav button:nth-child(3)'); await W.p.tap('.recs-tabs button:has-text("온라인")');
-    await W.p.waitForFunction(() => document.querySelector('.ol-list li') || [...document.querySelectorAll('.ol-msg')].some((e) => !e.innerText.includes('불러오는')), null, { timeout: 20000 }); await sleep(500);
+    await W.p.waitForFunction(() => { const ok = !document.body.innerText.includes('불러오는') && (document.querySelector('.ol-list li') || document.querySelector('.ol-msg')); window.__olOk = ok ? (window.__olOk || 0) + 1 : 0; return window.__olOk >= 3; }, null, { timeout: 30000, polling: 300 }); await sleep(500);
     const rows = await W.p.$$eval('.ol-list li', (e) => e.map((x) => x.className + ':' + x.innerText.replace(/\s+/g, ' ')));
     await W.p.screenshot({ path: `${out}/${W.tag}-ranking-stage1.png` });
     chk(`${W.tag} 랭킹 메뉴: 기본 = 스토리 STAGE 1 · 세 명 순위 · 내 기록 강조`, rows.length === 3 && rows.some((r) => r.includes('me')), rows.join(' | '));

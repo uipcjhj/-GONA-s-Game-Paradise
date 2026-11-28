@@ -39,7 +39,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       await sleep(700);
     }
     await sleep(2500);
-    let ol = ''; for (let i = 0; i < 20 && !ol; i++) { ol = await p.$eval('.res-new.online', (e) => e.innerText).catch(() => ''); if (mode === 'seed') break; await sleep(500); }
+    let ol = ''; for (let i = 0; i < 30 && !/위|보류|보관|오프라인/.test(ol); i++) { ol = await p.$eval('.res-new.online', (e) => e.innerText).catch(() => ''); if (mode === 'seed') break; await sleep(500); }
     await p.screenshot({ path: `${out}/${mode}-${tag}-result.png` });
     return { sec: Math.round((Date.now() - t0) / 1000), ol, res: await p.$eval('.res', (e) => e.innerText.replace(/\s+/g, ' ').slice(0, 160)).catch(() => '') };
   };
@@ -80,17 +80,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await p.tap('.lob-nav button:nth-child(3)'); await p.waitForSelector('.recs-tabs'); await sleep(400);
     const recs = await p.$eval('.recs-body', (e) => e.innerText.replace(/\s+/g, ' '));
     chk('기록 탭: 옛 STAGE 1 최고 점수 그대로', /[1-9]\d{4,}/.test(recs), recs.slice(0, 100));
-    await p.tap('.recs-tabs button:has-text("온라인")'); await p.tap('.ol-kinds button:has-text("스테이지별")');
-    await p.waitForFunction(() => document.querySelector('.ol-list li') || [...document.querySelectorAll('.ol-msg')].some((e) => !e.innerText.includes('불러오는')), null, { timeout: 20000 }); await sleep(500);
+    await p.tap('.recs-tabs button:has-text("온라인")'); // 기본 = 스토리 STAGE 1
+    await p.waitForFunction(() => { const ok = !document.body.innerText.includes('불러오는') && (document.querySelector('.ol-list li') || document.querySelector('.ol-msg')); window.__olOk = ok ? (window.__olOk || 0) + 1 : 0; return window.__olOk >= 3; }, null, { timeout: 30000, polling: 300 }); await sleep(500);
     const olr = await p.$$eval('.ol-list li', (e) => e.map((x) => x.className + ':' + x.innerText.replace(/\s+/g, ' ')));
     await p.screenshot({ path: `${out}/${mode}-online-before.png` });
     chk('온라인 랭킹: 옛 점수는 공식 순위에 넣지 않고 "내 기기 최고 기록 · 서버 미검증" 으로 따로 표시', olr.some((r) => r.startsWith('local') && r.includes('미검증')) && !olr.some((r) => r.includes('옛친구')), olr.join(' | '));
     const s2 = await snap();
     chk('가입·플레이 전에는 온라인 ID 를 만들지 않음', !s2['gona.skyadv.online.v2'] || s2['gona.skyadv.online.v2'] === '{}');
-    // ⑥ 새 판 → 가입 없이 자동 참여 → 서버 검증 등록
-    await toLobby(); await p.tap('.lob-hunt'); await p.waitForSelector('.hunt-grid'); await p.tap('.hunt-card:nth-child(1)'); await p.waitForSelector('.sel-main'); await p.tap('text=출격!');
-    const r3 = await autoplay('hunt1-online');
-    chk('기존 플레이어가 새 판을 하면 가입 없이 온라인 랭킹 자동 등록', /ONLINE · \d+위/.test(r3.ol), `${r3.ol} · ${r3.sec}초`);
+    // ⑥ 옛 체크포인트(STAGE 2)에서 스토리 이어하기 → 클리어 → 가입 없이 스테이지 랭킹 자동 등록
+    await toLobby(); await p.tap('.lob-story');
+    const r3 = await autoplay('story2-online');
+    chk('기존 플레이어가 옛 체크포인트에서 이어서 STAGE 2 클리어 → 가입 없이 스토리 STAGE 2 랭킹 자동 등록', /ONLINE · STAGE 2 · \d+위/.test(r3.ol), `${r3.ol} · ${r3.sec}초`);
     await toLobby(); await sleep(5000);
     const s3 = await snap();
     // 옛 기록이 하나도 줄지 않았는지 (값이 좋아지는 건 허용: 점수판 최고 점수 ≥ · 사진/배지 키 ⊇ · 스토리 칸 유지)
