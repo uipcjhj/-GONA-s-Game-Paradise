@@ -309,7 +309,7 @@ export class SkyEngine {
   private flashWhite = 0;
   private flashGold = 0;
   private hitstop = 0;
-  private banner: { text: string; sub?: string; t: number; col: string } | null = null;
+  private banner: { text: string; sub?: string; t: number; col: string; y?: number } | null = null;
 
   // 플레이어
   private px = W / 2;
@@ -2501,13 +2501,13 @@ export class SkyEngine {
       this.addFx('ring', e.x, e.y + 56, 1.8, 0.5);
       this.knDust(e.x, e.y + 58, 5, 1.3);
       sfx('boomM');
-      this.banner = { text: 'ARMOR BREAK!', sub: '분노 — 더 빠르고 거칠어진다!', t: 1.5, col: '#ff9a40' };
+      this.banner = { text: 'ARMOR BREAK!', sub: '분노 — 더 빠르고 거칠어진다!', t: 1.5, col: '#ff9a40', y: 198 };
     }
     if (phase >= 3 && !kn.fin) {
       kn.fin = true;
       b.sigDue = true;
       b.rest = Math.max(b.rest, 1.2);
-      this.banner = { text: '최후의 발악!', sub: '창의 비 — 비어 있는 통로로!', t: 1.4, col: '#ff5a5a' };
+      this.banner = { text: '최후의 발악!', sub: '창의 비 — 비어 있는 통로로!', t: 1.4, col: '#ff5a5a', y: 198 };
     }
     if (phase < 3) b.sigDue = false;
   }
@@ -2724,7 +2724,7 @@ export class SkyEngine {
     if (once(4, 2.7)) {
       sfx('boomS', 0.6);
       this.knDust(e.x, e.y + 58, 3, 1);
-      this.banner = { text: 'VICTORY!', sub: '철벽 똥기사 격파', t: 1.6, col: '#ffe34a' };
+      this.banner = { text: 'VICTORY!', sub: '철벽 똥기사 격파', t: 1.6, col: '#ffe34a', y: 198 };
     }
     if (t > 2.7 && Math.random() < 0.12) this.addFx('smoke', e.x + rand(-30, 30), e.y + 40, 0.6, 1.0, -20);
     if (t > 3.9) {
@@ -3622,7 +3622,7 @@ export class SkyEngine {
       if (fx.slow) b.restMul *= fx.slow;
       // 무엇이 바뀌었는지 짧게 알려 줌 (전략이 보이도록)
       const what = fx.cover ? '약점 노출!' : fx.armor ? (fx.rage ? '봉인 해제! 그러나 발악…!' : '방어력 저하!') : fx.rage ? '분노! 새 공격이 열렸다!' : fx.cut ? '공격 하나 봉쇄!' : '';
-      this.banner = { text: `${pd.name ?? '부위'} 파괴!`, sub: what, t: 1.6, col: '#ffc040' };
+      this.banner = { text: `${pd.name ?? '부위'} 파괴!`, sub: what, t: 1.6, col: '#ffc040', y: pkn ? 198 : undefined }; // 기사: 그림을 가리지 않게 아래쪽
       this.flashWhite = Math.max(this.flashWhite, 0.25);
       for (let i = 0; i < 6; i++) this.addBoom(p.x + rand(-12, 12), p.y + rand(-10, 10), rand(0.7, 1.1), 0.05 + i * 0.06);
     }
@@ -5160,7 +5160,7 @@ export class SkyEngine {
     const b = this.banner;
     if (!b) return;
     const g = this.g;
-    const y = 112;
+    const y = b.y ?? 112;
     g.globalAlpha = Math.min(1, b.t * 3) * 0.78;
     g.fillStyle = '#3b2a3f';
     g.fillRect(0, y - 6, W, b.sub ? 40 : 28);

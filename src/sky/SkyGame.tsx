@@ -74,8 +74,9 @@ const OPENING_V2 = /[?&]opening=2\b/.test(location.search);
 const CUT2 = !!PREVIEW || /[?&]cut=2\b/.test(location.search);
 /** 전투 리마스터 시범 (STAGE 5 파괴 지형) — ?preview=stage5 · ?combat=2 에서만 · 정식 게임은 그대로 */
 const COMBAT2 = PREVIEW === 'stage5' || /[?&]combat=2\b/.test(location.search);
-/** STAGE 5 응가 성채 배경 리마스터 미리보기 (?s5=2 · ?preview=stage5) — 승인 전 정식 게임에는 안 나옴 */
-const S5V2 = PREVIEW === 'stage5' || /[?&]s5=2\b/.test(location.search);
+/** STAGE 5 응가 성채 리마스터 (배경 · 파괴 지형 · 철벽 똥기사) — 2026-11-29 사용자 최종 승인 · 정식 적용
+ *  (?s5=1 로 예전 STAGE 5 확인 가능 · 그림을 못 불러오면 엔진이 예전 보스로 자동 대체) */
+const S5V2 = !/[?&]s5=1\b/.test(location.search);
 /** 새 오프닝(하단 대사창 · 음악 동기화 출격 시퀀스) — 2026-11-28 사용자 승인 · 정식 적용 (?opening=old 로 예전 영상식 오프닝 확인 가능)
  *  엔딩·에필로그·크레딧의 새 플레이어는 아직 미리보기(CUT2)에서만 */
 const OPEN_NEW = !/[?&]opening=old\b/.test(location.search);
