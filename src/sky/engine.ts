@@ -65,6 +65,8 @@ export interface RunOpts {
   rules?: { noBomb?: boolean; oneLife?: boolean };
   /** 전투 리마스터 시범 (STAGE 5 · 미리보기 전용): 파괴 가능한 응가 바위 · CHAIN */
   terrain?: boolean;
+  /** STAGE 5 응가 성채 배경 리마스터 (미리보기 전용): 원경 하늘·요새 · 중경 절벽 · 전경 소품 · 성채 외곽 → 성문 → 내부 */
+  bg5?: boolean;
 }
 /** 파괴 가능한 지형 (STAGE 5 시범: 작은 응가 바위) — 바닥과 함께 흘러감 · 기준점 = 바닥 가운데 */
 interface Terr { id: number; x: number; y: number; hp: number; max: number; flash: number; fcd: number; hitT: number; dead: boolean; st: number; drop?: Item['kind'] }
@@ -363,6 +365,8 @@ export class SkyEngine {
   private darkCache = new Map<CanvasImageSource, HTMLCanvasElement>();
   // ───── 파괴 지형 (시범) ─────
   private terrOn = false;
+  /** STAGE 5 배경 리마스터 상태: 진행도 p(0~1, 보스 경고까지) · tB 성채 땅 진입 시각 · tC 성문 시각 · lead 땅 앞 가장자리 y · gy 성문 위 y */
+  private b5: { img: Record<string, HTMLImageElement>; p: number; tB: number; tC: number; lead: number; gy: number; warnIdx: number; pr: { i: number; x: number; y: number; v: number; k: number }[]; prT: number; edge: number[] } | null = null;
   private terrImg: HTMLImageElement | null = null;
   terr: Terr[] = [];
   private chipsT: Chip[] = [];
@@ -472,6 +476,11 @@ export class SkyEngine {
       const im = new Image();
       im.onload = () => { this.terrImg = im; try { whiteOf(this.a, im); } catch { /* 무시 */ } };
       im.src = `${import.meta.env.BASE_URL}assets/sky/v3-poop/s5/terrain-rock-s.png`;
+    }
+    if (opts.bg5 && this.st.id === 5) {
+      const img: Record<string, HTMLImageElement> = {};
+      for (const n of ['sky', 'cliffs', 'hall', 'gate', 'props']) { const im = new Image(); im.onload = () => { img[n] = im; }; im.src = `${import.meta.env.BASE_URL}assets/sky/v3-poop/s5/bg2/${n}.png`; }
+      this.b5 = { img, p: 0, tB: -1, tC: -1, lead: 0, gy: -999, warnIdx: Math.max(1, this.st.script.findIndex((q) => 'warning' in q)), pr: [], prT: 0.5, edge: [8, 40, 74, 104, 138, 168].map((x) => x + rand(-6, 6)) };
     }
     this.bgBaked = this.bakeBackdrop();
     this.prewarm();
@@ -1149,6 +1158,7 @@ export class SkyEngine {
     this.updateItems(dt);
     this.updateFx(dt);
     if (this.terrOn) this.updateTerrain(dt);
+    if (this.b5) this.updateB5(dt);
     this.collide();
 
     this.comboT -= dt;
@@ -2971,7 +2981,7 @@ export class SkyEngine {
   private updateTerrain(dt: number): void {
     // 바위 무리: 보스전 · 대화 · 경고 중에는 새로 놓지 않음
     this.terrT -= dt;
-    if (this.terrT <= 0 && !this.boss && this.block === 'none') {
+    if (this.terrT <= 0 && !this.boss && this.block === 'none' && (!this.b5 || this.b5.lead >= H * 0.7)) { // 배경 리마스터: 땅(성채 외곽) 위에서만 바위
       this.terrT = rand(2.2, 3.4);
       const pat = Math.floor(Math.random() * 4);
       const xs = pat === 0 ? [rand(24, W - 24)] : pat === 1 ? [rand(24, 70), rand(110, W - 24)] : pat === 2 ? [40, 90, 140] : [rand(40, 60), rand(80, 100), rand(120, 140)];
@@ -3329,7 +3339,7 @@ export class SkyEngine {
     const oy = sh > 0.01 ? Math.round(rand(-3, 3) * sh) : 0;
     g.setTransform(R, 0, 0, R, ox * R, oy * R);
 
-    this.drawStage1();
+    if (this.b5) this.drawB5(); else this.drawStage1();
     if (this.terrOn) this.drawTerrain();
     for (const it of this.items) this.drawItem(it.kind, it.x, it.y + Math.round(Math.sin(it.age * 6)), it.age);
     for (const e of this.en) if (e.kind !== 'part') this.drawEnemy(e);
@@ -3462,6 +3472,73 @@ export class SkyEngine {
         default:
           this.ambientT = 9;
       }
+    }
+  }
+  // ───────── STAGE 5 응가 성채 배경 리마스터 (미리보기 전용 · 다른 스테이지 영향 없음) ─────────
+  // 원화(Higgsfield) 레이어: 원경 하늘·요새(가장 느림 · 진행할수록 커짐) → 중경 화석 절벽(14) → 성채 땅(24 = 지형과 같은 속도) → 전경 소품(56)
+  // 흐름: A 협곡 접근(땅 없음 · 절벽 사이 하늘) → B 진행 42%부터 성채 외곽 땅이 위에서 밀려옴 → C 보스 경고 때 성문 통과 → 내부 홀
+  private static readonly B5_PROPS: number[][] = [[0, 3, 170, 161], [172, 41, 170, 123], [344, 39, 170, 125], [516, 14, 138, 150], [656, 17, 170, 147], [828, 24, 170, 140], [1000, 10, 170, 154], [1172, 59, 170, 105], [1344, 46, 170, 118], [1516, 0, 170, 164], [1688, 14, 145, 150], [1835, 14, 147, 150]];
+  private updateB5(dt: number): void {
+    const b = this.b5!;
+    b.p += (clamp(this.stepIdx / b.warnIdx, 0, 1) - b.p) * Math.min(1, dt * 0.8);
+    if (b.tB < 0 && b.p >= 0.42) b.tB = this.t;
+    if (b.tC < 0 && (this.block === 'warning' || this.boss)) b.tC = this.t;
+    b.lead = b.tB < 0 ? 0 : Math.min(H + 40, (this.t - b.tB) * GROUND_V);
+    const gh = 265 / R / (360 / R / W);
+    b.gy = b.tC < 0 ? -999 : -gh + (this.t - b.tC) * GROUND_V;
+    b.prT -= dt;
+    if (b.prT <= 0 && b.tC < 0) {
+      b.prT = rand(1.3, 2.4);
+      const left = Math.random() < 0.5; const k = rand(0.42, 0.55);
+      b.pr.push({ i: Math.floor(rand(0, 12)), x: left ? rand(-30, 6) : rand(W - 50, W - 16), y: -90, v: rand(52, 62), k });
+    }
+    for (const q of b.pr) q.y += q.v * dt;
+    compact(b.pr, (q) => q.y < H + 10);
+  }
+  private drawB5(): void {
+    const g = this.g; const b = this.b5!; const im = b.img;
+    g.fillStyle = '#1a0f2e'; g.fillRect(0, 0, W, H);
+    // 원경: 보랏빛 하늘 + 멀리 요새 (진행할수록 크게 · 조금 내려옴 = 다가가는 느낌)
+    if (im.sky) {
+      g.imageSmoothingEnabled = true;
+      const s = 1.14 + 0.36 * b.p; const sw = (im.sky.width / R) * s * (W / (360 / R)) * (360 / 400); const sh = sw * im.sky.height / im.sky.width;
+      g.drawImage(im.sky, (W - sw) / 2, -18 - (s - 1) * 30 + 22 * b.p, sw, sh);
+      g.imageSmoothingEnabled = false;
+    }
+    // 중경: 화석 지층 절벽 (가운데 비어 있음) · 땅이 덮어 오면 서서히 사라짐
+    const ca = 1 - clamp(b.lead / H, 0, 1);
+    if (im.cliffs && ca > 0) {
+      const ch = im.cliffs.height / R; const off = (this.t * 14) % ch;
+      g.globalAlpha = ca;
+      for (let y = off - ch; y < H; y += ch) g.drawImage(im.cliffs, 0, Math.round(y * R) / R, W, ch);
+      g.globalAlpha = 1;
+    }
+    // 성채 외곽 땅(기존 승인 배경) — 위에서부터 밀려옴 (앞 가장자리 = 절벽 끝 그림자 + 바위 무더기)
+    const off = Math.round(((this.t * GROUND_V) % H) * R) / R;
+    const hallTop = b.gy > -999 ? b.gy + 265 / R * 0.55 : -1; // 성문 통로 위쪽 = 내부
+    if (b.lead > 0) {
+      g.save(); g.beginPath(); g.rect(0, Math.max(0, hallTop), W, b.lead - Math.max(0, hallTop)); g.clip();
+      g.drawImage(this.bgBaked, 0, off - H, W, H); g.drawImage(this.bgBaked, 0, off, W, H);
+      g.restore();
+      if (b.lead < H + 30) {
+        const gr = g.createLinearGradient(0, b.lead - 10, 0, b.lead + 14);
+        gr.addColorStop(0, 'rgba(12,6,24,0)'); gr.addColorStop(0.45, 'rgba(12,6,24,0.75)'); gr.addColorStop(1, 'rgba(12,6,24,0)');
+        g.fillStyle = gr; g.fillRect(0, b.lead - 10, W, 24);
+        if (im.props) for (let k = 0; k < b.edge.length; k++) { const r = SkyEngine.B5_PROPS[[3, 9, 3, 0, 9, 3][k]]; const w = r[2] / R * 0.34, h = r[3] / R * 0.34; g.drawImage(im.props, r[0], r[1], r[2], r[3], b.edge[k] - w / 2, b.lead - h * 0.7, w, h); }
+      }
+    }
+    // 성채 내부 + 성문
+    if (b.gy > -999 && im.hall) {
+      const hh = im.hall.height / R; const ho = (this.t * GROUND_V) % hh;
+      const bottom = Math.min(H, hallTop);
+      if (bottom > 0) { g.save(); g.beginPath(); g.rect(0, 0, W, bottom); g.clip(); for (let y = ho - hh; y < bottom; y += hh) g.drawImage(im.hall, 0, Math.round(y * R) / R, W, hh); g.restore(); }
+      if (im.gate && b.gy < H) g.drawImage(im.gate, 0, Math.round(b.gy * R) / R, W, im.gate.height / R);
+    }
+    // 전경 소품 (화면 가장자리만 · 반투명)
+    if (im.props) {
+      g.globalAlpha = 0.92;
+      for (const q of b.pr) { const r = SkyEngine.B5_PROPS[q.i]; const w = r[2] / R * q.k * 2, h = r[3] / R * q.k * 2; g.drawImage(im.props, r[0], r[1], r[2], r[3], Math.round(q.x * R) / R, Math.round(q.y * R) / R, w, h); }
+      g.globalAlpha = 1;
     }
   }
   private drawStage1(): void {
