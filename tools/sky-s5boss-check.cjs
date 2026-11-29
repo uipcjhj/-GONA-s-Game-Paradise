@@ -12,9 +12,10 @@ const [url, out, w = '393', h = '636', VIDEO = '1'] = process.argv.slice(2);
   const res = []; const ok = (n, c, x = '') => { res.push(`${c ? 'PASS' : 'FAIL'} · ${n}${x ? ' — ' + x : ''}`); };
   const errs = [];
   const ctx = await b.newContext({ viewport: { width: +w, height: +h }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, ...(VIDEO === '1' ? { recordVideo: { dir: out, size: { width: +w, height: +h } } } : {}) });
+  if (process.env.NOONLINE) await ctx.route(/supabase\.co/, (r) => r.abort()); // 실사이트 화면 검사: 서버 계정 안 만듦
   await ctx.addInitScript((seed) => { if (!sessionStorage.getItem('s')) { for (const [k, v] of Object.entries(seed)) localStorage.setItem(k, v); sessionStorage.setItem('s', '1'); } }, SEED);
-  const p = await ctx.newPage(); p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
-  await p.goto(url + '?s5=2&skytest'); await p.waitForSelector('.ttl-start', { timeout: 60000 });
+  const p = await ctx.newPage(); p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !(process.env.NOONLINE && /Failed to load resource/.test(m.text()))) errs.push(m.text()); });
+  await p.goto(url + (process.env.SKYQ ?? '?s5=2&skytest')); await p.waitForSelector('.ttl-start', { timeout: 60000 });
   await p.evaluate(() => window.__skyFlow.start(5, 'normal', 'mom'));
   await p.waitForFunction(() => window.__sky && window.__sky.kn && window.__sky.kn.img, null, { timeout: 60000 });
   await p.evaluate(() => { const s = window.__sky; s.cheat('god'); s.cheat('power'); s.cheat('boss'); });
