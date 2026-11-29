@@ -69,7 +69,20 @@ export interface RunOpts {
   bg5?: boolean;
 }
 /** 파괴 가능한 지형 (STAGE 5 시범: 작은 응가 바위) — 바닥과 함께 흘러감 · 기준점 = 바닥 가운데 */
-interface Terr { id: number; x: number; y: number; hp: number; max: number; flash: number; fcd: number; hitT: number; dead: boolean; st: number; drop?: Item['kind'] }
+interface Terr { id: number; x: number; y: number; hp: number; max: number; flash: number; fcd: number; hitT: number; dead: boolean; st: number; drop?: Item['kind'];
+  /** STAGE 5 리마스터 지형 종류 (없으면 작은 응가 바위) · part = 화석 부위(0 꼬리 → 1 갈비뼈 → 2 두개골 순서로만 부서짐) · grp = 같은 화석 · tur = 포탑 */
+  k?: T2Kind; part?: number; grp?: number; tur?: { cd: number; off: boolean; fx: number; fy: number; fvy: number; rot: number } }
+type T2Kind = 'rockm' | 'fos-tail' | 'fos-ribs' | 'fos-skull' | 'wall' | 'crystal' | 'base';
+/** 지형 종류표: 시트 칸(캔버스 px) · 상태 수 · HP · 피격 타원(바닥 기준 · 논리 px) · 부서질 때 점수 */
+const T2: Record<T2Kind, { cw: number; ch: number; n: number; dc: number; nd: number; hp: number; rx: number; ry: number; cy: number; score: number }> = {
+  rockm: { cw: 88, ch: 74, n: 4, dc: 28, nd: 4, hp: 30, rx: 20, ry: 15, cy: -17, score: 300 },
+  'fos-tail': { cw: 108, ch: 73, n: 3, dc: 0, nd: 0, hp: 24, rx: 24, ry: 15, cy: -18, score: 400 },
+  'fos-ribs': { cw: 108, ch: 55, n: 3, dc: 0, nd: 0, hp: 28, rx: 25, ry: 12, cy: -14, score: 500 },
+  'fos-skull': { cw: 108, ch: 86, n: 3, dc: 0, nd: 0, hp: 34, rx: 23, ry: 18, cy: -21, score: 1500 },
+  wall: { cw: 128, ch: 120, n: 4, dc: 41, nd: 6, hp: 46, rx: 30, ry: 24, cy: -28, score: 600 },
+  crystal: { cw: 64, ch: 72, n: 4, dc: 20, nd: 3, hp: 16, rx: 13, ry: 16, cy: -18, score: 400 },
+  base: { cw: 92, ch: 97, n: 3, dc: 29, nd: 5, hp: 40, rx: 21, ry: 18, cy: -22, score: 800 },
+};
 interface Chip { cell: number; x: number; y: number; vx: number; vy: number; rot: number; vr: number; t: number }
 /** 지형 구간 바닥 흐름 속도 (논리 px/초) — 배경도 같은 속도로 흘러 바위가 미끄러져 보이지 않게 */
 const GROUND_V = 24;
@@ -366,8 +379,14 @@ export class SkyEngine {
   // ───── 파괴 지형 (시범) ─────
   private terrOn = false;
   /** STAGE 5 배경 리마스터 상태: 진행도 p(0~1, 보스 경고까지) · tB 성채 땅 진입 시각 · tC 성문 시각 · lead 땅 앞 가장자리 y · gy 성문 위 y */
-  private b5: { img: Record<string, HTMLImageElement>; p: number; tB: number; tC: number; lead: number; gy: number; warnIdx: number; pr: { i: number; x: number; y: number; v: number; k: number }[]; prT: number; edge: number[] } | null = null;
+  private b5: { img: Record<string, HTMLImageElement>; p: number; tB: number; tC: number; lead: number; gy: number; scroll: number; sB: number; sC: number; warnIdx: number; pr: { i: number; x: number; y: number; v: number; k: number }[]; prT: number; edge: number[] } | null = null;
   private terrImg: HTMLImageElement | null = null;
+  /** STAGE 5 리마스터 지형·이펙트 시트 (미리보기 전용) */
+  private t2img: Record<string, HTMLImageElement> = {};
+  private t2fx: { k: 'dust' | 'spark'; x: number; y: number; t: number; dur: number; s: number }[] = [];
+  private t2chips: { cell: number; img: string; x: number; y: number; vx: number; vy: number; rot: number; vr: number; t: number; s: number }[] = [];
+  private gems: { x: number; y: number; vy: number; t: number; got: boolean }[] = [];
+  private t2N = 0;
   terr: Terr[] = [];
   private chipsT: Chip[] = [];
   private terrT = 2.5;
@@ -480,7 +499,8 @@ export class SkyEngine {
     if (opts.bg5 && this.st.id === 5) {
       const img: Record<string, HTMLImageElement> = {};
       for (const n of ['sky', 'cliffs', 'hall', 'gate', 'props']) { const im = new Image(); im.onload = () => { img[n] = im; }; im.src = `${import.meta.env.BASE_URL}assets/sky/v3-poop/s5/bg2/${n}.png`; }
-      this.b5 = { img, p: 0, tB: -1, tC: -1, lead: 0, gy: -999, warnIdx: Math.max(1, this.st.script.findIndex((q) => 'warning' in q)), pr: [], prT: 0.5, edge: [8, 40, 74, 104, 138, 168].map((x) => x + rand(-6, 6)) };
+      for (const n of ['rockm', 'fos-tail', 'fos-ribs', 'fos-skull', 'wall', 'crystal', 'base', 'gem', 'dust', 'spark', 'chips']) { const im = new Image(); im.onload = () => { this.t2img[n] = im; try { whiteOf(this.a, im); } catch { /* 무시 */ } }; im.src = `${import.meta.env.BASE_URL}assets/sky/v3-poop/s5/terr2/${n}.png`; }
+      this.b5 = { img, p: 0, tB: -1, tC: -1, lead: 0, gy: -999, scroll: 0, sB: 0, sC: 0, warnIdx: Math.max(1, this.st.script.findIndex((q) => 'warning' in q)), pr: [], prT: 0.5, edge: [8, 40, 74, 104, 138, 168].map((x) => x + rand(-6, 6)) };
     }
     this.bgBaked = this.bakeBackdrop();
     this.prewarm();
@@ -717,6 +737,15 @@ export class SkyEngine {
     }
     if (cmd === 'sig' && this.bs) { this.bs.sigDue = true; this.bs.rest = Math.min(this.bs.rest, 0.1); }
     if (cmd === 'power') this.power = 4;
+    // 검수용: 지형 종류별 상태 단계(정상·손상·심한 균열·파괴)를 한 줄에 나란히 (화면 고정 · 흐르지 않음 X)
+    if (cmd.startsWith('t2:') && this.b5) {
+      const k = cmd.slice(3) as T2Kind | 'fossil';
+      if (k === 'fossil') { const grp = this.nextId++; this.addT2('fos-skull', 90, 150, { part: 2, grp }); this.addT2('fos-ribs', 90, 182, { part: 1, grp }); this.addT2('fos-tail', 90, 218, { part: 0, grp }); }
+      else for (let i = 0; i < 4; i++) {
+        const t = this.addT2(k, 30 + i * 41, 200, k === 'base' ? { tur: { cd: 9, off: i >= 2, fx: -99, fy: -99, fvy: 0, rot: 0 } } : {});
+        t.st = Math.min(i, 2); if (i === 3) t.dead = true; if (t.tur && i >= 2) t.tur.cd = -10;
+      }
+    }
     if (cmd === 'rocks' && this.terrOn) { for (let i = 0; i < 5; i++) this.spawnRock(26 + i * 32, 90 + (i % 2) * 18); }
     if (cmd === 'god') this.hp = 99;
     if (cmd === 'hp1') this.hp = 1;
@@ -891,6 +920,12 @@ export class SkyEngine {
     this.stepWait -= dt;
     const sc = this.st.script;
     while (this.stepWait <= 0 && this.stepIdx < sc.length && this.block === 'none' && !this.talking) {
+      // 배경 리마스터: 보스 경고 전에 성문 등장 → 통과 → 내부 홀이 화면을 채운 뒤에 WARNING · 보스
+      const b5 = this.b5;
+      if (b5 && 'warning' in sc[this.stepIdx]) {
+        if (b5.tC < 0) { b5.tC = this.t; b5.sC = b5.scroll; if (b5.tB < 0 || b5.scroll - b5.sB < H) { b5.tB = this.t; b5.sB = b5.scroll - H - 40; } }
+        if (b5.gy < H + 4) break;
+      }
       this.execStep(sc[this.stepIdx++]);
     }
   }
@@ -2982,10 +3017,13 @@ export class SkyEngine {
     // 바위 무리: 보스전 · 대화 · 경고 중에는 새로 놓지 않음
     this.terrT -= dt;
     if (this.terrT <= 0 && !this.boss && this.block === 'none' && (!this.b5 || this.b5.lead >= H * 0.7)) { // 배경 리마스터: 땅(성채 외곽) 위에서만 바위
+      if (this.b5) this.spawnT2();
+      else {
       this.terrT = rand(2.2, 3.4);
       const pat = Math.floor(Math.random() * 4);
       const xs = pat === 0 ? [rand(24, W - 24)] : pat === 1 ? [rand(24, 70), rand(110, W - 24)] : pat === 2 ? [40, 90, 140] : [rand(40, 60), rand(80, 100), rand(120, 140)];
       xs.forEach((x, i) => this.spawnRock(x, -14 - (pat === 3 ? (i % 2) * 22 : 0)));
+      }
     }
     for (const r of this.terr) {
       r.y += GROUND_V * dt;
@@ -2993,7 +3031,8 @@ export class SkyEngine {
       if (r.fcd > 0) r.fcd -= dt;
       if (r.hitT > 0) r.hitT -= dt;
     }
-    compact(this.terr, (r) => r.y < H + 30); // 화면 밖 정리 (콤보 없음)
+    compact(this.terr, (r) => r.y < H + 70); // 화면 밖 정리 (콤보 없음 · 큰 지형은 기준점이 바닥이라 여유)
+    if (this.b5) this.updateT2(dt);
     for (const c of this.chipsT) {
       c.t += dt; c.x += c.vx * dt; c.y += c.vy * dt + GROUND_V * dt * 0.5;
       c.vx *= 1 - dt * 2.2; c.vy *= 1 - dt * 2.2; c.rot += c.vr * dt;
@@ -3003,6 +3042,7 @@ export class SkyEngine {
   }
   /** 바위 실루엣(타원) 안에 탄이 닿았는지: 기준점(바닥 가운데)에서 위로 */
   private rockHit(r: Terr, x: number, y: number, pad: number): boolean {
+    if (r.k) { const c = T2[r.k]; return ((x - r.x) / (c.rx + pad)) ** 2 + ((y - (r.y + c.cy)) / (c.ry + pad)) ** 2 < 1; }
     const cx = r.x, cy = r.y - 12;
     return ((x - cx) / (13 + pad)) ** 2 + ((y - cy) / (12 + pad)) ** 2 < 1;
   }
@@ -3011,6 +3051,9 @@ export class SkyEngine {
       if (r.dead || r.y < 4 || !b.alive) continue;
       if (b.pierce && b.hits.includes(r.id)) continue;
       if (!this.rockHit(r, b.x, b.y, b.r)) continue;
+      if (r.part != null && this.terr.some((o) => o.grp === r.grp && !o.dead && o.part! < r.part!)) { // 화석: 앞 부위(꼬리→갈비뼈→두개골)가 남아 있으면 단단해서 튕김
+        this.t2spark(b.x, b.y, 0.6); if (!b.pierce) { b.alive = false; return; } continue;
+      }
       // 무기별 지형 피해: 차지 · 드릴 · 창 = 강함 / 미사일 · 포션 = 폭발 범위
       const mul = b.kind === 'charge' ? 3 : b.kind === 'drill' || b.kind === 'lance' ? 2 : b.kind === 'missile' ? 1.5 : 1;
       this.hurtTerrain(r, b.dmg * mul, b.x, b.y, b.kind);
@@ -3032,6 +3075,7 @@ export class SkyEngine {
     if (this.terrLog.length < 400) this.terrLog.push([+this.t.toFixed(2), src, r.id, Math.max(0, +r.hp.toFixed(1))]);
     for (let i = 0; i < 2; i++) this.part(hx, hy, rand(-50, 50), rand(-60, -10), 0.3, i ? '#c88a48' : '#6a4020', 1, 160);
     if (src !== 'bomb') sfx('enemyHit', 0.5, 0.62);
+    if (r.k) { this.hurtT2(r, hx, hy, src); return; }
     const st = r.hp <= 0 ? 3 : r.hp / r.max > 0.66 ? 0 : r.hp / r.max > 0.33 ? 1 : 2;
     if (st > r.st && st < 3) {
       // 균열이 한 단계 깊어짐: 작은 조각 하나 + 딱 소리
@@ -3061,14 +3105,158 @@ export class SkyEngine {
     if (this.chainN >= 3) this.floatText(r.x, r.y - 24, `CHAIN ×${this.chainN}`, this.chainN >= 10 ? '#ffd34a' : '#ffe9c0');
     if (r.drop) this.items.push({ x: r.x, y: r.y - 12, kind: r.drop, age: 0, alive: true });
   }
+  // ───────── STAGE 5 리마스터 파괴 지형 (미리보기 전용) ─────────
+  // 중형 바위 · 대형 화석(꼬리 → 갈비뼈 → 두개골 순서) · 성벽(벽돌 낙하) · 수정(점수 보석) · 포탑 받침(포탑 연결 · 공격) — 상태: 정상 → 손상 → 심한 균열 → 파괴
+  private addT2(k: T2Kind, x: number, y: number, extra: Partial<Terr> = {}): Terr {
+    const hp = Math.round(T2[k].hp * this.dif.ehp);
+    const t: Terr = { id: -(this.nextId++), x, y, hp, max: hp, flash: 0, fcd: 0, hitT: 0, dead: false, st: 0, k, ...extra };
+    this.terr.push(t); return t;
+  }
+  private spawnT2(): void {
+    this.t2N++;
+    const n = this.t2N;
+    // 순서가 있는 무늬: 바위 무리 · 중형 바위 · 수정 · 성벽 · 포탑 · (가끔) 대형 화석 — 화면이 너무 붐비지 않게 간격 2.6~4초
+    const pat = n % 9 === 4 ? 'fossil' : ['rocks', 'rockm', 'crystal', 'wall', 'rocks', 'base', 'rockm', 'crystal'][n % 8];
+    this.terrT = pat === 'fossil' ? 6.5 : pat === 'wall' ? 4.2 : rand(2.6, 3.6);
+    if (pat === 'rocks') { [rand(24, 60), rand(70, 110), rand(120, W - 24)].forEach((x) => this.spawnRock(x, -14)); return; }
+    if (pat === 'rockm') { const two = Math.random() < 0.5; (two ? [rand(30, 70), rand(110, 150)] : [rand(40, W - 40)]).forEach((x) => this.addT2('rockm', x, -6)); return; }
+    if (pat === 'crystal') { [rand(28, 70), rand(110, W - 28)].forEach((x) => this.addT2('crystal', x, -4)); return; }
+    if (pat === 'wall') { const left = Math.random() < 0.5; this.addT2('wall', left ? 34 : W - 34, -2); this.spawnRock(left ? W - 40 : 40, -14); return; }
+    if (pat === 'base') { this.addT2('base', rand(50, W - 50), -2, { tur: { cd: rand(1.2, 2), off: false, fx: 0, fy: 0, fvy: 0, rot: 0 } }); return; }
+    // 대형 화석: 세로로 누운 해골 짐승 (위 두개골 · 가운데 갈비뼈 · 아래 꼬리) — 아래(플레이어 쪽)부터 깨야 다음 부위가 깨짐
+    const grp = this.nextId++; const x = rand(62, W - 62);
+    this.addT2('fos-skull', x, -78, { part: 2, grp }); this.addT2('fos-ribs', x, -46, { part: 1, grp }); this.addT2('fos-tail', x, -10, { part: 0, grp });
+  }
+  private t2spark(x: number, y: number, s = 1): void { if (this.t2fx.length < 30) this.t2fx.push({ k: 'spark', x, y, t: 0, dur: 0.18, s }); }
+  private t2chip(img: string, cells: number, x: number, y: number, n: number, sp = 80, s = 1): void {
+    for (let i = 0; i < n && this.t2chips.length < 60; i++) {
+      const a = -Math.PI / 2 + rand(-1.2, 1.2);
+      this.t2chips.push({ cell: Math.floor(Math.random() * cells), img, x: x + rand(-6, 6), y, vx: Math.cos(a) * rand(sp * 0.5, sp), vy: Math.sin(a) * rand(sp * 0.5, sp), rot: 0, vr: rand(-9, 9), t: 0, s });
+    }
+  }
+  private hurtT2(r: Terr, hx: number, hy: number, src: string): void {
+    const c = T2[r.k!];
+    if (src !== 'bomb' && Math.random() < 0.5) this.t2spark(hx, hy, 0.7);
+    // 상태: 정상 → 손상(66%) → 심한 균열(33%) → 파괴 (화석 부위·포탑 받침은 3칸: 정상 → 금 → 부서짐 · 받침은 '심한 균열' 때 포탑이 떨어져 나감)
+    const ratio = r.hp / r.max;
+    const st = r.hp <= 0 ? 3 : ratio > 0.66 ? 0 : ratio > 0.33 ? 1 : 2;
+    if (st > r.st && st < 3) {
+      sfx('armorBreak', 0.36, r.k === 'crystal' ? 2.2 : 1.6);
+      if (c.nd) this.t2chip(r.k!, c.nd, r.x, r.y + c.cy, r.k === 'wall' ? 3 : 2, 70);
+      else this.t2chip('chips', 12, r.x, r.y + c.cy, 3, 70, 1);
+      if (r.k === 'base' && st === 2 && r.tur && !r.tur.off) this.dropTurret(r);
+    }
+    r.st = st;
+    if (r.hp > 0) return;
+    r.dead = true;
+    this.terrBroken++;
+    const big = r.k === 'wall' || r.k === 'fos-skull' || r.k === 'base';
+    this.t2fx.push({ k: 'dust', x: r.x, y: r.y + c.cy * 0.6, t: 0, dur: big ? 0.7 : 0.5, s: big ? 1.4 : 1 });
+    if (c.nd) this.t2chip(r.k!, c.nd, r.x, r.y + c.cy, big ? 7 : 5, 110);
+    this.t2chip('chips', 12, r.x, r.y + c.cy, big ? 8 : 5, 120);
+    this.shake = Math.max(this.shake, big ? 0.6 : 0.3);
+    sfx(big ? 'boomM' : 'boomS', 0.8, 0.7); sfx('armorBreak', 0.55, r.k === 'crystal' ? 1.8 : 0.85);
+    if (r.k === 'base' && r.tur && !r.tur.off) this.dropTurret(r);
+    if (r.k === 'crystal') for (let i = 0; i < 3; i++) this.gems.push({ x: r.x + (i - 1) * 9, y: r.y + c.cy, vy: -rand(40, 70), t: 0, got: false });
+    if (src === 'bomb') return;
+    this.chainN = this.chainT > 0 ? this.chainN + 1 : 1;
+    this.chainT = 1.8;
+    this.chainMax = Math.max(this.chainMax, this.chainN);
+    const bonus = c.score * (1 + Math.floor(this.chainN / 3) * 0.5);
+    this.addScore(Math.round(bonus), r.x, r.y + c.cy - 8, this.chainN >= 3);
+    if (this.chainN >= 3) this.floatText(r.x, r.y + c.cy - 10, `CHAIN ×${this.chainN}`, this.chainN >= 10 ? '#ffd34a' : '#ffe9c0');
+    if (r.k === 'fos-skull') this.floatText(r.x, r.y + c.cy - 22, 'FOSSIL BREAK!', '#ffd34a');
+  }
+  private dropTurret(r: Terr): void {
+    const t = r.tur!; t.off = true; t.fx = r.x; t.fy = r.y - 34; t.fvy = -60; t.rot = 0;
+    this.addScore(500, r.x, r.y - 40, false);
+    sfx('boomS', 0.7, 1.1);
+  }
+  private updateT2(dt: number): void {
+    for (const r of this.terr) {
+      const t = r.tur;
+      if (!t) continue;
+      if (t.off) { t.fvy += 260 * dt; t.fy += t.fvy * dt; t.rot += 7 * dt; if (t.fy > r.y + 30 && t.fvy > 0 && t.cd > -9) { t.cd = -10; this.addFx('smoke', t.fx, t.fy, 0.9, 0.5); sfx('boomS', 0.7, 0.9); this.t2fx.push({ k: 'dust', x: t.fx, y: t.fy, t: 0, dur: 0.45, s: 0.8 }); } t.fx += (t.fx < W / 2 ? -1 : 1) * 30 * dt; continue; }
+      if (r.dead) continue;
+      // 포탑: 화면 위쪽 60% 안에 있을 때만 · 고나를 겨눈 탄 (예고: 발사 0.35초 전 포구 번쩍)
+      t.cd -= dt;
+      if (t.cd <= 0 && r.y > 24 && r.y < H * 0.6 && !this.talking && !this.boss) {
+        t.cd = rand(2.2, 3.0);
+        const ang = Math.atan2(this.py - (r.y - 36), this.px - r.x);
+        this.shoot(r.x, r.y - 36, ang, 82, 'fire');
+        this.t2spark(r.x, r.y - 38, 0.8);
+      }
+    }
+    for (const f of this.t2fx) { f.t += dt; f.y += GROUND_V * dt * 0.6; }
+    compact(this.t2fx, (f) => f.t < f.dur);
+    for (const c of this.t2chips) { c.t += dt; c.x += c.vx * dt; c.y += c.vy * dt + GROUND_V * dt * 0.5; c.vy += 220 * dt; c.vx *= 1 - dt * 1.5; c.rot += c.vr * dt; }
+    compact(this.t2chips, (c) => c.t < 0.9 && c.y < H + 10);
+    // 점수 보석: 튀어 올랐다 떨어지며 흐름 따라감 · 고나 가까이 오면 끌려와 획득
+    for (const gm of this.gems) {
+      gm.t += dt;
+      const dx = this.px - gm.x, dy = this.py - gm.y, d = Math.hypot(dx, dy);
+      if (d < 46 && gm.t > 0.35) { gm.x += (dx / d) * 160 * dt; gm.y += (dy / d) * 160 * dt; }
+      else { gm.vy = Math.min(gm.vy + 160 * dt, GROUND_V + 6); gm.y += gm.vy * dt; }
+      if (d < 10 && !gm.got) { gm.got = true; this.addScore(1000, gm.x, gm.y - 6, false); sfx('item', 0.5, 1.4); this.t2spark(gm.x, gm.y, 0.8); }
+    }
+    compact(this.gems, (gm) => !gm.got && gm.y < H + 12 && gm.t < 12);
+  }
+  private drawT2(r: Terr): void {
+    const im = this.t2img[r.k!]; if (!im) return;
+    const c = T2[r.k!]; const g = this.g;
+    const cell = Math.min(c.n - 1, r.dead ? c.n - 1 : r.k === 'base' || r.part != null ? Math.min(r.st, c.n - 2) : r.st);
+    const jx = r.hitT > 0 ? (Math.floor(this.t * 60) % 2 ? 0.5 : -0.5) : 0;
+    const w = c.cw / R, h = c.ch / R;
+    const x = Math.round((r.x - w / 2 + jx) * R) / R, y = Math.round((r.y - h) * R) / R;
+    g.drawImage(im, cell * c.cw, 0, c.cw, c.ch, x, y, w, h);
+    if (r.flash > 0 && !r.dead) { g.globalAlpha = 0.36; g.drawImage(whiteOf(this.a, im), cell * c.cw, 0, c.cw, c.ch, x, y, w, h); g.globalAlpha = 1; }
+    // 잠긴 화석 부위: 앞 부위가 남아 있으면 살짝 어둡게 (아직 못 깸)
+    if (r.part != null && !r.dead && this.terr.some((o) => o.grp === r.grp && !o.dead && o.part! < r.part!)) { g.globalAlpha = 0.25; g.fillStyle = '#140a20'; g.fillRect(x + w * 0.2, y + h * 0.25, w * 0.6, h * 0.6); g.globalAlpha = 1; }
+    // 포탑 (기존 금빛 포탑 원화) — 받침 위에
+    const t = r.tur; const orb = this.art['enemy-orb'];
+    if (t && !t.off && !r.dead && orb) {
+      const ow = orb.width / R * 0.62, oh = orb.height / R * 0.62;
+      if (t.cd < 0.35 && t.cd > 0) { g.globalAlpha = 0.5; g.drawImage(whiteOf(this.a, orb), r.x - ow / 2, r.y - 34 - oh * 0.75, ow, oh); g.globalAlpha = 1; }
+      else g.drawImage(orb, Math.round((r.x - ow / 2) * R) / R, Math.round((r.y - 34 - oh * 0.75) * R) / R, ow, oh);
+    }
+  }
+  private drawT2Under(): void { /* 지형 그림자 자리(예약) */ }
+  private drawT2Over(): void {
+    const g = this.g;
+    // 떨어지는 포탑
+    const orb = this.art['enemy-orb'];
+    for (const r of this.terr) { const t = r.tur; if (!t || !t.off || t.cd <= -10 || !orb) continue; const ow = orb.width / R * 0.62, oh = orb.height / R * 0.62; g.save(); g.translate(t.fx, t.fy); g.rotate(t.rot); g.drawImage(orb, -ow / 2, -oh / 2, ow, oh); g.restore(); }
+    // 파편 (원화 파편 칸)
+    for (const c of this.t2chips) {
+      const im = this.t2img[c.img]; if (!im) continue;
+      const meta = c.img === 'chips' ? { dc: 18, row: 0 } : { dc: T2[c.img as T2Kind].dc, row: T2[c.img as T2Kind].ch };
+      const sz = meta.dc / R * c.s;
+      g.globalAlpha = c.t > 0.65 ? Math.max(0, 1 - (c.t - 0.65) / 0.25) : 1;
+      g.save(); g.translate(c.x, c.y); g.rotate(c.rot); g.drawImage(im, c.cell * meta.dc, meta.row, meta.dc, meta.dc, -sz / 2, -sz / 2, sz, sz); g.restore();
+    }
+    g.globalAlpha = 1;
+    // 점수 보석 (3프레임 반짝)
+    const gi = this.t2img.gem;
+    if (gi) for (const gm of this.gems) { const f = Math.floor(gm.t * 8) % 3; g.drawImage(gi, f * 30, 0, 30, 28, Math.round((gm.x - 7.5) * R) / R, Math.round((gm.y - 7) * R) / R, 15, 14); }
+    // 먼지 · 섬광 (원화 애니메이션 칸)
+    for (const f of this.t2fx) {
+      const im = this.t2img[f.k]; if (!im) continue;
+      const m = f.k === 'dust' ? { cw: 84, ch: 81, n: 6 } : { cw: 44, ch: 31, n: 4 };
+      const fr = Math.min(m.n - 1, Math.floor((f.t / f.dur) * m.n));
+      const w = m.cw / R * f.s, h = m.ch / R * f.s;
+      g.drawImage(im, fr * m.cw, 0, m.cw, m.ch, Math.round((f.x - w / 2) * R) / R, Math.round((f.y - h * 0.7) * R) / R, w, h);
+    }
+  }
   private drawTerrain(): void {
     const im = this.terrImg;
+    if (this.b5) this.drawT2Under();
     if (!im) return;
     const g = this.g;
     const P = 32;
     const CW = im.width / 4;
     const CH = im.height - P;
     for (const r of this.terr) {
+      if (r.k) { this.drawT2(r); continue; }
       const cell = r.dead ? 3 : r.st;
       const jx = r.hitT > 0 ? (Math.floor(this.t * 60) % 2 ? 0.5 : -0.5) : 0;
       const x = Math.round((r.x - CW / 4 + jx) * R) / R;
@@ -3085,6 +3273,7 @@ export class SkyEngine {
       g.restore();
     }
     g.globalAlpha = 1;
+    if (this.b5) this.drawT2Over();
   }
 
   // ───────────── 충돌 ─────────────
@@ -3481,11 +3670,13 @@ export class SkyEngine {
   private updateB5(dt: number): void {
     const b = this.b5!;
     b.p += (clamp(this.stepIdx / b.warnIdx, 0, 1) - b.p) * Math.min(1, dt * 0.8);
-    if (b.tB < 0 && b.p >= 0.42) b.tB = this.t;
-    if (b.tC < 0 && (this.block === 'warning' || this.boss)) b.tC = this.t;
-    b.lead = b.tB < 0 ? 0 : Math.min(H + 40, (this.t - b.tB) * GROUND_V);
+    // 땅·성문·홀은 하나의 스크롤 위치(scroll)로 움직임 · 성문 구간은 2배 빠르게(돌진해 들어가는 느낌)
     const gh = 265 / R / (360 / R / W);
-    b.gy = b.tC < 0 ? -999 : -gh + (this.t - b.tC) * GROUND_V;
+    const rushing = b.tC >= 0 && b.gy < H + 4;
+    b.scroll += GROUND_V * (rushing ? 2 : 1) * dt;
+    if (b.tB < 0 && b.p >= 0.42) { b.tB = this.t; b.sB = b.scroll; }
+    b.lead = b.tB < 0 ? 0 : Math.min(H + 40, b.scroll - b.sB);
+    b.gy = b.tC < 0 ? -999 : -gh + (b.scroll - b.sC);
     b.prT -= dt;
     if (b.prT <= 0 && b.tC < 0) {
       b.prT = rand(1.3, 2.4);
@@ -3514,7 +3705,7 @@ export class SkyEngine {
       g.globalAlpha = 1;
     }
     // 성채 외곽 땅(기존 승인 배경) — 위에서부터 밀려옴 (앞 가장자리 = 절벽 끝 그림자 + 바위 무더기)
-    const off = Math.round(((this.t * GROUND_V) % H) * R) / R;
+    const off = Math.round((b.scroll % H) * R) / R;
     const hallTop = b.gy > -999 ? b.gy + 265 / R * 0.55 : -1; // 성문 통로 위쪽 = 내부
     if (b.lead > 0) {
       g.save(); g.beginPath(); g.rect(0, Math.max(0, hallTop), W, b.lead - Math.max(0, hallTop)); g.clip();
@@ -3529,7 +3720,7 @@ export class SkyEngine {
     }
     // 성채 내부 + 성문
     if (b.gy > -999 && im.hall) {
-      const hh = im.hall.height / R; const ho = (this.t * GROUND_V) % hh;
+      const hh = im.hall.height / R; const ho = b.scroll % hh;
       const bottom = Math.min(H, hallTop);
       if (bottom > 0) { g.save(); g.beginPath(); g.rect(0, 0, W, bottom); g.clip(); for (let y = ho - hh; y < bottom; y += hh) g.drawImage(im.hall, 0, Math.round(y * R) / R, W, hh); g.restore(); }
       if (im.gate && b.gy < H) g.drawImage(im.gate, 0, Math.round(b.gy * R) / R, W, im.gate.height / R);

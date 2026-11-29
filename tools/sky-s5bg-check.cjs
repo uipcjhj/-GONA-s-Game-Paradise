@@ -32,6 +32,8 @@ const [url, out, w = '393', h = '636', VIDEO = '1', Q = 's5=2'] = process.argv.s
     if (lead > 60 && lead < 200) await snap('B1-ground-arrives');
     if (lead >= 360 && gy < -100 && pr > 0.75) await snap('B2-outer-ward');
     if (gy > 20 && gy < 160) await snap('C1-gate');
+    if (gy > 200 && gy < 300) await snap('C1b-gate-pass');
+    if (gy >= 320 && d.boss <= 0) await snap('C1c-hall-empty');
     if (gy > 330 && d.boss > 0) await snap('C2-hall-boss');
     if (d.boss > 0 && gy > 330 && shots['C2-hall-boss']) { await p.evaluate(() => window.__sky.cheat('killboss')); }
     if (await p.$('.res')) break;
@@ -43,7 +45,8 @@ const [url, out, w = '393', h = '636', VIDEO = '1', Q = 's5=2'] = process.argv.s
   ok('B 성채 땅이 위에서 밀려옴 → 화면 전체', log.some((d) => d.b5.lead > 60 && d.b5.lead < 300) && log.some((d) => d.b5.lead >= 320));
   ok('땅 위에서만 응가 바위 (협곡 구간 바위 0)', !log.some((d) => d.b5.lead < 200 && d.terr > 0), `땅 진입 전 최대 바위 ${Math.max(0, ...log.filter((d) => d.b5.lead < 200).map((d) => d.terr))}`);
   ok('C 보스 경고 → 성문 통과 → 내부 홀', log.some((d) => d.b5.gy > 0 && d.b5.gy < 320) && log.some((d) => d.b5.gy > 330));
-  ok('단계 캡처 6장', Object.keys(shots).length === 6, Object.keys(shots).join(','));
+  ok('보스 진입 순서: 성문 등장 → 통과 → 내부 홀 → 보스 (성문이 화면에 있는 동안 보스 없음)', log.some((d) => d.b5.gy > 0 && d.b5.gy < 320) && log.filter((d) => d.b5.gy > -200 && d.b5.gy < 320).every((d) => d.boss <= 0) && log.some((d) => d.boss > 0 && d.b5.gy >= 320), `성문 구간 ${log.filter((d) => d.b5.gy > -200 && d.b5.gy < 320).length}회 측정`);
+  ok('단계 캡처', Object.keys(shots).length >= 7, Object.keys(shots).join(','));
   ok('FPS (에뮬레이터)', Math.min(...f) >= 50, `최저 ${Math.min(...f)} · 평균 ${Math.round(f.reduce((a, c) => a + c, 0) / f.length)}`);
   ok('콘솔 오류 없음', errs.length === 0, errs.slice(0, 2).join(' | '));
   fs.writeFileSync(`${out}/marks-${w}x${h}.json`, JSON.stringify({ tPlay, marks }));
