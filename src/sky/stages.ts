@@ -85,7 +85,9 @@ export type Attack =
   | 'fan' | 'aimBurst' | 'ringPulse' | 'ring' | 'spiral2' | 'spiral3' | 'spiral4' | 'crossSpiral' | 'dash' | 'rain' | 'flower' | 'flowerFast'
   | 'wallGap' | 'laserAim' | 'laserSweep' | 'laserCross' | 'homing' | 'curtain' | 'snipeRain' | 'gatling' | 'bubbleRings' | 'waveCurtain' | 'sporeRain'
   /** 보스 필살기 (스테이지마다 다른 시그니처 패턴 · 긴 예고 후 발동) */
-  | 'sig';
+  | 'sig'
+  /** STAGE 5 리마스터 철벽 똥기사 전용 (방패 압박 · 창 돌진 · 방패 내려찍기 · 분노 방패 돌격) */
+  | 'kPress' | 'kThrust' | 'kSlam' | 'kBash';
 /** 부위 파괴 효과 (응가 팩 보스 부위) */
 export interface PartFx {
   /** 이 부위가 부서지면 보스가 더는 쓰지 않는 공격 */

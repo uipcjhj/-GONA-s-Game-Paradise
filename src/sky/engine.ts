@@ -71,7 +71,7 @@ export interface RunOpts {
 /** 파괴 가능한 지형 (STAGE 5 시범: 작은 응가 바위) — 바닥과 함께 흘러감 · 기준점 = 바닥 가운데 */
 interface Terr { id: number; x: number; y: number; hp: number; max: number; flash: number; fcd: number; hitT: number; dead: boolean; st: number; drop?: Item['kind'];
   /** STAGE 5 리마스터 지형 종류 (없으면 작은 응가 바위) · part = 화석 부위(0 꼬리 → 1 갈비뼈 → 2 두개골 순서로만 부서짐) · grp = 같은 화석 · tur = 포탑 */
-  k?: T2Kind; part?: number; grp?: number; tur?: { cd: number; off: boolean; fx: number; fy: number; fvy: number; rot: number } }
+  k?: T2Kind; part?: number; grp?: number; tur?: { cd: number; off: boolean; fx: number; fy: number; fvy: number; rot: number; aim?: number } }
 type T2Kind = 'rockm' | 'fos-tail' | 'fos-ribs' | 'fos-skull' | 'wall' | 'crystal' | 'base';
 /** 지형 종류표: 시트 칸(캔버스 px) · 상태 수 · HP · 피격 타원(바닥 기준 · 논리 px) · 부서질 때 점수 */
 const T2: Record<T2Kind, { cw: number; ch: number; n: number; dc: number; nd: number; hp: number; rx: number; ry: number; cy: number; score: number }> = {
@@ -79,7 +79,7 @@ const T2: Record<T2Kind, { cw: number; ch: number; n: number; dc: number; nd: nu
   'fos-tail': { cw: 108, ch: 73, n: 3, dc: 0, nd: 0, hp: 24, rx: 24, ry: 15, cy: -18, score: 400 },
   'fos-ribs': { cw: 108, ch: 55, n: 3, dc: 0, nd: 0, hp: 28, rx: 25, ry: 12, cy: -14, score: 500 },
   'fos-skull': { cw: 108, ch: 86, n: 3, dc: 0, nd: 0, hp: 34, rx: 23, ry: 18, cy: -21, score: 1500 },
-  wall: { cw: 128, ch: 120, n: 4, dc: 41, nd: 6, hp: 46, rx: 30, ry: 24, cy: -28, score: 600 },
+  wall: { cw: 128, ch: 120, n: 4, dc: 41, nd: 6, hp: 36, rx: 30, ry: 24, cy: -28, score: 600 },
   crystal: { cw: 64, ch: 72, n: 4, dc: 20, nd: 3, hp: 16, rx: 13, ry: 16, cy: -18, score: 400 },
   base: { cw: 92, ch: 97, n: 3, dc: 29, nd: 5, hp: 40, rx: 21, ry: 18, cy: -22, score: 800 },
 };
@@ -173,7 +173,35 @@ interface BossState {
   /** 약점 노출 표시 남은 시간 (부위가 깨진 직전) · 노출 여부 */
   exposedT?: number;
   wrecks: { dx: number; dy: number; cell: number; k: number }[];
+  /** STAGE 5 리마스터 철벽 똥기사로 등장했는지 */
+  kn?: boolean;
 }
+
+/** STAGE 5 리마스터 3단계: 철벽 똥기사 행동 프레임 (미리보기 전용 · bg5) */
+type Mask = { w: number; h: number; m: Uint8Array };
+interface KnChunk { i: number; x: number; y: number; vx: number; vy: number; rot: number; vr: number; t: number; s: number }
+interface Kn {
+  img: HTMLImageElement | null; deb: HTMLImageElement | null; masks: Mask[] | null;
+  /** 지금 그리는 프레임 · 경직 · 갑옷 파괴 연출 · 갑옷 파괴됨 · 최후의 발악 시작됨 · 방패 막기 중 · 창 박힘(빈틈) */
+  f: number; stagT: number; breakT: number; broke: boolean; fin: boolean; guard: boolean; stuck: boolean;
+  steamT: number; guardTxt: number; chunks: KnChunk[];
+  /** 창의 비: 안전 통로(왼쪽 칸 번호) · 경고 중 여부 */
+  safe: number;
+  rubble: { x: number; y: number; t: number } | null;
+  /** 검수용: 다음 공격 강제 */
+  force: Attack | '';
+}
+const KN_CW = 320, KN_CH = 272, KN_COLS = 6, KN_K = 0.5;
+const KF = { idle: 0, press: 1, windup: 2, charge: 3, slamUp: 4, slamHit: 5, stagger: 6, special: 7, rIdle: 8, rThrust: 9, rBash: 10, rPower: 11, rFinal: 12, d1: 13, d2: 14, d3: 15, d4: 16 } as const;
+/** 프레임별 방패 위치(본체 중심 기준 논리 px: dx, dy, 반지름) — 원화에서 측정 */
+const KN_SHIELD: ([number, number, number] | null)[] = [[22, 22, 20], [21, 24, 27], [20, 24, 21], [27, 7, 20], [7, -40, 22], [0, 33, 22], [22, 15, 20], [22, 20, 18], [17, 21, 20], [27, 16, 17], [20, 21, 24], [35, 0, 16], null, null, null, null, null];
+/** 프레임별 투구(바이저) 위치 */
+const KN_HELM: [number, number][] = [[2, -18], [7, -15], [5, -16], [3, -25], [0, -5], [0, -12], [2, -12], [2, -14], [5, -14], [5, -18], [5, -15], [0, -14], [0, -12], [2, -18], [2, -18], [0, 0], [0, 10]];
+const KN_ATK = ['kPress', 'kThrust', 'kSlam', 'kBash'];
+/** 창의 비: 8칸 중 2칸(붙은 두 칸)이 안전 통로 */
+const KN_LANES = 8;
+/** 창 돌진 경고선 반폭 = 돌진 중 몸통 피해 반폭 */
+const KN_LANE = 30;
 
 /** 가족 필살기 진행 상태 */
 interface Special {
@@ -381,6 +409,8 @@ export class SkyEngine {
   /** STAGE 5 배경 리마스터 상태: 진행도 p(0~1, 보스 경고까지) · tB 성채 땅 진입 시각 · tC 성문 시각 · lead 땅 앞 가장자리 y · gy 성문 위 y */
   private b5: { img: Record<string, HTMLImageElement>; p: number; tB: number; tC: number; lead: number; gy: number; scroll: number; sB: number; sC: number; warnIdx: number; pr: { i: number; x: number; y: number; v: number; k: number }[]; prT: number; edge: number[] } | null = null;
   private terrImg: HTMLImageElement | null = null;
+  /** STAGE 5 리마스터 철벽 똥기사 (미리보기 전용) */
+  private kn: Kn | null = null;
   /** STAGE 5 리마스터 지형·이펙트 시트 (미리보기 전용) */
   private t2img: Record<string, HTMLImageElement> = {};
   private t2fx: { k: 'dust' | 'spark'; x: number; y: number; t: number; dur: number; s: number }[] = [];
@@ -500,6 +530,15 @@ export class SkyEngine {
       const img: Record<string, HTMLImageElement> = {};
       for (const n of ['sky', 'cliffs', 'hall', 'gate', 'props']) { const im = new Image(); im.onload = () => { img[n] = im; }; im.src = `${import.meta.env.BASE_URL}assets/sky/v3-poop/s5/bg2/${n}.png`; }
       for (const n of ['rockm', 'fos-tail', 'fos-ribs', 'fos-skull', 'wall', 'crystal', 'base', 'gem', 'dust', 'spark', 'chips']) { const im = new Image(); im.onload = () => { this.t2img[n] = im; try { whiteOf(this.a, im); } catch { /* 무시 */ } }; im.src = `${import.meta.env.BASE_URL}assets/sky/v3-poop/s5/terr2/${n}.png`; }
+      // 3단계: 철벽 똥기사 행동 시트 (17프레임) · 갑옷 파편 · 충돌 실루엣
+      const kn: Kn = { img: null, deb: null, masks: null, f: 0, stagT: 0, breakT: 0, broke: false, fin: false, guard: false, stuck: false, steamT: 0, guardTxt: 0, chunks: [], safe: 0, rubble: null, force: '' };
+      this.kn = kn;
+      const kim = new Image();
+      kim.onload = () => { try { kn.masks = this.knBuildMasks(kim); whiteOf(this.a, kim); kn.img = kim; } catch { /* 실패하면 원래 보스 */ } };
+      kim.src = `${import.meta.env.BASE_URL}assets/sky/v3-poop/s5/boss2/knight.png`;
+      const dim = new Image();
+      dim.onload = () => { kn.deb = dim; };
+      dim.src = `${import.meta.env.BASE_URL}assets/sky/v3-poop/s5/boss2/debris.png`;
       this.b5 = { img, p: 0, tB: -1, tC: -1, lead: 0, gy: -999, scroll: 0, sB: 0, sC: 0, warnIdx: Math.max(1, this.st.script.findIndex((q) => 'warning' in q)), pr: [], prT: 0.5, edge: [8, 40, 74, 104, 138, 168].map((x) => x + rand(-6, 6)) };
     }
     this.bgBaked = this.bakeBackdrop();
@@ -737,6 +776,9 @@ export class SkyEngine {
     }
     if (cmd === 'sig' && this.bs) { this.bs.sigDue = true; this.bs.rest = Math.min(this.bs.rest, 0.1); }
     if (cmd === 'power') this.power = 4;
+    // 검수용(기사): 다음 공격 강제 · 체력 비율 지정
+    if (cmd.startsWith('kn:') && this.kn) { this.kn.force = cmd.slice(3) as Attack; if (this.bs) this.bs.rest = Math.min(this.bs.rest, 0.1); }
+    if (cmd.startsWith('knhp:') && this.boss) this.boss.hp = this.boss.max * Number(cmd.slice(5));
     // 검수용: 지형 종류별 상태 단계(정상·손상·심한 균열·파괴)를 한 줄에 나란히 (화면 고정 · 흐르지 않음 X)
     if (cmd.startsWith('t2:') && this.b5) {
       const k = cmd.slice(3) as T2Kind | 'fossil';
@@ -1252,6 +1294,7 @@ export class SkyEngine {
             if (this.bossSolid(e, cx, cy + 2) || this.bossSolid(e, cx, cy - 14)) c += 120;
             const bb = this.bsOf(e);
             if ((bb.mode === 'atk' || bb.mode === 'tele') && bb.atk === 'dash' && Math.abs(cx - bb.tx) < 42) c += 100;
+            if (bb.kn) c += this.knBotDanger(e, bb, cx);
             continue;
           }
           if (e.kind === 'part') continue;
@@ -1749,13 +1792,15 @@ export class SkyEngine {
 
   // ───────────── 적 ─────────────
   private spawnBossEnemy(def: BossDef): Enemy {
-    const hp = Math.round(def.hp * this.dif.bhp);
+    // 리마스터 기사: 예고가 길고 빈틈이 많은 만큼 체력 1.3배 (세 페이즈가 모두 충분히 보이게)
+    const hp = Math.round(def.hp * this.dif.bhp * (this.knReady(def) ? 1.3 : 1));
     const e: Enemy = {
       id: this.nextId++, kind: 'boss', type: '', art: def.art, k: def.k, pat: 'boss', fireKind: 'none', x: W / 2, y: -60, x0: W / 2, vx: 0, vy: 0,
       hp, max: hp, age: 0, flash: 0, fire: 0, dir: 1, hr: def.hr, score: def.mid ? 8000 : 30000, dead: false, ph: 0, burst: 0, holdY: this.restOf(def),
     };
     this.en.push(e);
-    for (const pd of def.parts) {
+    const pdefs = this.knReady(def) ? this.knParts(def) : def.parts;
+    for (const pd of pdefs) {
       const php = Math.round(pd.hp * this.dif.bhp);
       this.en.push({
         id: this.nextId++, kind: 'part', type: '', art: pd.art, k: pd.k, pat: 'boss', fireKind: 'none', x: e.x + pd.dx, y: e.y + pd.dy, x0: 0, vx: 0, vy: 0,
@@ -1765,11 +1810,11 @@ export class SkyEngine {
     }
     const bs: BossState = {
       def, mode: 'enter', atk: '', at: 0, rest: 1, last: '', phase: 1, n: 0, tx: W / 2, sub: 0, minion: 8, dyingT: 0, teleT: 0, cycle: 0,
-      mask: this.maskOf(def), life: 0, cut: [], rage: [], weakMul: 1.5, restMul: 1, wrecks: [],
+      mask: this.maskOf(def), life: 0, cut: [], rage: [], weakMul: 1.5, restMul: 1, wrecks: [], kn: pdefs !== def.parts,
     };
     (e as Enemy & { bs: BossState }).bs = bs;
     if (!def.mid) {
-      this.partsTotal = def.parts.length;
+      this.partsTotal = pdefs.length;
       this.bs = bs;
       this.bossTrail = 1;
       this.armorStage = 0;
@@ -1821,7 +1866,8 @@ export class SkyEngine {
   }
   private bossSolid(e: Enemy, x: number, y: number): boolean {
     const b = this.bsOf(e);
-    const mk = b.mask[Math.min(b.mask.length - 1, this.bossFrame(b))];
+    const kn = this.knOf(e);
+    const mk = kn ? kn.masks![kn.f] : b.mask[Math.min(b.mask.length - 1, this.bossFrame(b))];
     if (!mk) return true;
     const lx = Math.floor(x - (e.x - mk.w / 2));
     const ly = Math.floor(y - (e.y - mk.h / 2));
@@ -2044,9 +2090,20 @@ export class SkyEngine {
     if (e.hitT) e.hitT = Math.max(0, e.hitT - dt);
     const p = e.parent!;
     if (p.dead) { e.dead = true; return; }
-    e.x = p.x + (e.dx ?? 0);
-    e.y = p.y + (e.dy ?? 0);
+    const pkn = this.knOf(p);
+    if (pkn) {
+      // 기사: 부위가 지금 프레임의 투구 · 어깨를 따라감 (그림은 본체 원화에 포함 · 따로 그리지 않음)
+      const [hx, hy] = KN_HELM[pkn.f] ?? [0, 0];
+      const side = e.pdef?.cell === 2 ? 0 : Math.sign(e.dx ?? 0);
+      e.x = p.x + hx + side * 23;
+      e.y = p.y + hy + (side ? 13 : 0);
+    } else {
+      e.x = p.x + (e.dx ?? 0);
+      e.y = p.y + (e.dy ?? 0);
+    }
     const b = this.bsOf(p);
+    // 기사: 큰 동작(돌진 · 내려찍기 · 필살) 중에는 어깨 조준탄을 쉼 → 패턴이 겹치지 않게
+    if (pkn && b.mode !== 'idle') return;
     if (b.mode === 'enter' || b.mode === 'dying' || this.bombT > 0 || this.over) return;
     // 본체가 레이저·탄벽 같은 큰 패턴을 쓰는 동안 포탑은 쉼 (피할 수 없는 겹침 방지)
     if (b.mode === 'tele' || (b.mode === 'atk' && /^(laser|curtain|wallGap|gatling)/.test(b.atk))) return;
@@ -2085,6 +2142,8 @@ export class SkyEngine {
     const main = !def.mid;
     const frac = e.hp / e.max;
     b.life += dt;
+    const kn = this.knOf(e);
+    if (kn) this.knTick(e, b, dt);
     if (main) {
       this.bossFlashCd -= dt;
       this.bossRecoil = Math.max(0, this.bossRecoil - dt * 12);
@@ -2107,6 +2166,7 @@ export class SkyEngine {
       if (e.y < -90) { e.dead = true; if (this.midboss === e) this.midboss = null; }
       return;
     }
+    if (b.mode === 'dying' && kn) { this.knDying(e, b, dt); return; }
     if (b.mode === 'dying') {
       b.dyingT += dt;
       const big = main ? 1 : 0.6;
@@ -2154,6 +2214,8 @@ export class SkyEngine {
     const np = def.phases.length;
     let phase = 1;
     for (let i = 1; i < np; i++) if (frac <= 1 - i / np) phase = i + 1;
+    // 기사: 1페이즈(갑옷) → 체력 55% 또는 양 어깨 갑옷 파괴 시 갑옷 파괴(2페이즈 분노) → 20% 최후의 발악(3)
+    if (kn) phase = frac <= 0.2 ? 3 : kn.broke || frac <= 0.6 || this.knPauldronsGone(e) ? 2 : 1;
     if (phase > b.phase && b.mode !== 'enter') {
       b.phase = phase;
       b.mode = 'idle';
@@ -2171,6 +2233,7 @@ export class SkyEngine {
       this.bossSay(phase === np ? `${def.name} 최종 형태!` : `장갑 파손! ${def.name} 분노`, '#ff7a8a');
       if (!def.mid) { this.rageT = 1.6; this.rageFinal = phase === np; buzz([60, 40, 90], 0); }
       if (!def.mid) { this.talk(phase >= 3 ? 'bossP3' : 'bossP2'); b.sigDue = true; }
+      if (kn) this.knPhase(e, b, phase);
     }
     if (b.mode === 'enter') {
       e.y += (this.restOf(def) - e.y) * Math.min(1, dt * 1.6) + 10 * dt;
@@ -2188,10 +2251,11 @@ export class SkyEngine {
       this.talk('midFlee');
       return;
     }
-    const fast = b.phase === np && np >= 3 ? 1.15 : 1;
+    const fast = kn ? (b.phase >= 2 ? 1.15 : 1) : b.phase === np && np >= 3 ? 1.15 : 1;
     // 이동 (공격 중에도 천천히)
     const mv = b.mode === 'atk' && b.atk === 'dash' ? 0 : b.mode === 'atk' ? 0.4 : 1;
-    if (mv > 0) {
+    if (kn) this.knMove(e, b, dt);
+    else if (mv > 0) {
       let tx = W / 2;
       let ty = this.restOf(def);
       if (def.move === 'sway') tx = W / 2 + Math.sin(b.life * 0.9) * 46;
@@ -2205,10 +2269,10 @@ export class SkyEngine {
       e.y += (ty - e.y) * Math.min(1, dt * 2.2 * mv);
     }
     // 2단계부터 잡몹 호위 (메인 보스)
-    if (main && b.phase >= 2) {
+    if (main && b.phase >= 2 && !(kn && b.mode !== 'idle')) {
       b.minion -= dt;
       if (b.minion <= 0) {
-        b.minion = 11;
+        b.minion = kn ? 15 : 11;
         this.spawnEnemy('fighter', 0, 'strafe', 1, 0, 40, 'needle2');
         this.spawnEnemy('fighter', 0, 'strafe', -1, 1, 52, 'needle2');
       }
@@ -2218,13 +2282,17 @@ export class SkyEngine {
       if (b.rest <= 0) {
         // 부위 파괴: 부서진 부위가 맡던 공격은 빠지고, 봉인·왕관이 깨지며 열린 위험한 공격이 더해짐
         const base = def.phases[b.phase - 1].filter((a) => !b.cut.includes(a));
-        const pool = [...(base.length ? base : def.phases[b.phase - 1]), ...b.rage];
+        const pool = kn ? this.knPool(b) : [...(base.length ? base : def.phases[b.phase - 1]), ...b.rage];
         // 순서대로 돌되 같은 공격 연속 금지 · 매 바퀴 시작점 변화
-        let atk = pool[(b.cycle + Math.floor(b.life)) % pool.length];
+        let atk = kn ? pool[b.cycle % pool.length] : pool[(b.cycle + Math.floor(b.life)) % pool.length];
         if (atk === b.last) atk = pool[(pool.indexOf(atk) + 1) % pool.length];
         if (atk === 'dash' && def.art !== 'boss') atk = 'fan';
         const np2 = def.phases.length;
-        if (main && (b.sigDue || (b.phase === 1 && b.cycle === 3) || (b.phase === np2 && b.cycle > 0 && b.cycle % 4 === 0))) { atk = 'sig'; b.sigDue = false; }
+        if (kn) {
+          // 기사: 필살기(최후의 발악)는 3페이즈 진입 직후 + 4번째 공격마다
+          if (b.sigDue || (b.phase === 3 && b.cycle > 0 && b.cycle % 4 === 0)) { atk = 'sig'; b.sigDue = false; }
+          if (kn.force) { atk = kn.force; kn.force = ''; }
+        } else if (main && (b.sigDue || (b.phase === 1 && b.cycle === 3) || (b.phase === np2 && b.cycle > 0 && b.cycle % 4 === 0))) { atk = 'sig'; b.sigDue = false; }
         b.cycle++;
         b.atk = atk;
         b.last = atk;
@@ -2234,12 +2302,12 @@ export class SkyEngine {
         b.tx = this.px;
         // 공격 전조: 레이저는 경고선이 전조이므로 짧게
         b.mode = 'tele';
-        b.teleT = atk.startsWith('laser') ? 0.25 : atk === 'sig' ? 1.25 : 0.6;
+        b.teleT = kn ? this.knTele(atk, b) : atk.startsWith('laser') ? 0.25 : atk === 'sig' ? 1.25 : 0.6;
         if (atk === 'sig') {
           // 필살기 예고: 이름 · 경고음 · 화면 가장자리 붉은 깜빡임 (피할 준비 시간 1.25초)
-          this.bossSay(`필살! ${SIG_NAME[this.st.id - 1] ?? ''}`, '#ffd34a');
+          this.bossSay(`필살! ${kn ? '방패 대돌진 · 창의 비' : SIG_NAME[this.st.id - 1] ?? ''}`, '#ffd34a');
           sfx('warn', 0.9);
-          this.sigWarn = 1.25;
+          this.sigWarn = b.teleT;
           buzz([40, 60, 40]);
         } else sfx('gaugeFull', 0.35, 0.6);
       }
@@ -2255,6 +2323,538 @@ export class SkyEngine {
       b.mode = 'idle';
       const base = def.mid ? 1.0 : 0.85;
       b.rest = (base - (b.phase - 1) * 0.12) * this.dif.cd * this.sk().cd * b.restMul;
+    }
+  }
+
+  // ───────────── STAGE 5 리마스터 3단계: 철벽 똥기사 (미리보기 전용 · bg5) ─────────────
+  private knReady(def: BossDef): boolean {
+    return !!this.kn?.img && !!this.kn.masks && def === this.st.boss;
+  }
+  private knOf(e: Enemy): Kn | null {
+    if (!this.kn || e.kind !== 'boss') return null;
+    return this.bsOf(e)?.kn ? this.kn : null;
+  }
+  private knBuildMasks(im: HTMLImageElement): Mask[] {
+    const out: Mask[] = [];
+    const w = Math.round(KN_CW * KN_K), h = Math.round(KN_CH * KN_K);
+    for (let f = 0; f < 17; f++) {
+      const [, g] = this.mkCanvas(w, h);
+      g.drawImage(im, (f % KN_COLS) * KN_CW, Math.floor(f / KN_COLS) * KN_CH, KN_CW, KN_CH, 0, 0, w, h);
+      const d = g.getImageData(0, 0, w, h).data;
+      const m = new Uint8Array(w * h);
+      // 먼지 · 오라처럼 옅은 부분은 몸이 아님 (불투명한 곳만)
+      for (let i = 0; i < w * h; i++) m[i] = d[i * 4 + 3] > 170 ? 1 : 0;
+      out.push({ w, h, m });
+    }
+    return out;
+  }
+  /** 기사 부위: 양 어깨 갑옷(조준탄 · 본체 방어) + 투구 바이저(약점 덮개) — 원화 위치를 따라감 */
+  private knParts(def: BossDef): PartDef[] {
+    const art = def.parts[0]?.art ?? 'enemy-orb';
+    return [
+      { name: '어깨 갑옷', art, cell: 0, dx: -23, dy: -5, hp: 120, hr: 11, k: 0.4, fire: 'aim', cd: 2.6, bonus: 4500, fx: { armor: 0.85 } },
+      { name: '어깨 갑옷', art, cell: 0, dx: 23, dy: -5, hp: 120, hr: 11, k: 0.4, fire: 'aim', cd: 2.6, bonus: 4500, fx: { armor: 0.85 } },
+      { name: '투구 바이저', art, cell: 2, dx: 2, dy: -18, hp: 190, hr: 10, k: 0.42, fire: 'none', cd: 9, bonus: 9000, fx: { cover: true, weak: 2.0 } },
+    ];
+  }
+  private knPauldronsGone(e: Enemy): boolean {
+    return !this.en.some((p) => p.kind === 'part' && p.parent === e && !p.dead && p.pdef?.cell === 0);
+  }
+  private knWeak(kn: Kn): { dx: number; dy: number; r: number } {
+    const [x, y] = KN_HELM[kn.f] ?? [0, -16];
+    return { dx: x, dy: y + 2, r: 10 };
+  }
+  private knZone(e: Enemy, kn: Kn, hx: number, hy: number): 'guard' | 'shield' | 'armor' | 'body' {
+    const sh = KN_SHIELD[kn.f];
+    if (sh) { const r = sh[2] + 2; if ((hx - e.x - sh[0]) ** 2 + (hy - e.y - sh[1]) ** 2 < r * r) return kn.guard ? 'guard' : 'shield'; }
+    return kn.broke ? 'body' : 'armor';
+  }
+  /** 부위 줄기: 어깨 · 투구 아래 몸통을 스쳐 지나 부위까지 닿게 (방패는 못 지나감) */
+  private knBypass(e: Enemy, x: number, y: number): boolean {
+    const kn = this.kn!;
+    const z = this.knZone(e, kn, x, y);
+    if (z === 'guard' || z === 'shield') return false;
+    for (const p of this.en) if (p.kind === 'part' && p.parent === e && !p.dead && Math.abs(x - p.x) < p.hr + 1 && y > p.y) return true;
+    return false;
+  }
+  private knHitFx(e: Enemy, kn: Kn, zone: string, hx: number, hy: number, strong: boolean): void {
+    if (zone === 'guard') {
+      // 방패에 막힘: 튕겨 나가는 흰 불똥 · 높은 쇳소리 · GUARD
+      for (let i = 0; i < (strong ? 5 : 2); i++) this.part(hx, hy, rand(-90, 90), rand(-160, -60), 0.3, i % 2 ? '#ffffff' : '#ffe070', 1, 300);
+      this.addFx('metal', hx, hy, strong ? 1.3 : 0.8, 0.14);
+      sfx('bossHit', 0.5, rand(1.55, 1.75));
+      if (kn.guardTxt <= 0) { kn.guardTxt = 0.7; this.floatText(hx, hy - 8, 'GUARD', '#c8d4e8'); }
+    } else if (zone === 'shield') {
+      this.addFx('metal', hx, hy, strong ? 1.5 : 1.0, 0.18);
+      for (let i = 0; i < 2; i++) this.part(hx, hy, rand(-80, 80), rand(-120, -40), 0.32, '#ffd060', 1, 260);
+      sfx('bossHit', 0.8, rand(1.3, 1.4));
+    } else if (zone === 'armor') {
+      this.addFx('metal', hx, hy, strong ? 1.6 : 1.2, 0.22);
+      this.part(hx, hy, rand(-80, 80), rand(-100, -30), 0.3, '#ffc040', 1, 220);
+      if (Math.random() < 0.5) this.part(hx, hy, rand(-60, 60), rand(-70, -10), 0.5, '#5a5a66', 2, 260);
+      sfx('bossHit', 1, rand(0.95, 1.05));
+    } else {
+      // 맨몸(분노): 갈색 덩어리가 튀고 불티 · 둔탁한 소리
+      for (let i = 0; i < (strong ? 4 : 2); i++) this.part(hx, hy, rand(-70, 70), rand(-100, -20), 0.42, i % 2 ? '#8a5a2a' : '#c07a3a', 2, 280);
+      if (Math.random() < 0.5) this.part(hx, hy, rand(-40, 40), rand(-80, -30), 0.35, '#ff8a30', 1, 120);
+      this.addFx('spark', hx, hy, strong ? 1.4 : 0.9, 0.18);
+      sfx('bossHit', 1, rand(0.74, 0.84));
+    }
+    if (kn.stuck && Math.random() < 0.35) this.addFx('weak', hx, hy, 1, 0.2);
+    if (strong && this.bsOf(e).mode === 'idle') kn.stagT = Math.max(kn.stagT, 0.3);
+  }
+  private knDust(x: number, y: number, n: number, s = 1): void {
+    for (let i = 0; i < n; i++) {
+      if (this.t2img.dust && this.t2fx.length < 30) this.t2fx.push({ k: 'dust', x: x + (n > 1 ? rand(-30, 30) : 0), y: y + rand(-3, 3), t: -i * 0.04, dur: 0.6, s: s * rand(0.9, 1.3) });
+      else this.addFx('smoke', x + rand(-20, 20), y, 0.8 * s, 0.6, -10);
+    }
+  }
+  private knChunk(x: number, y: number, i: number, dir: number, s: number): void {
+    const kn = this.kn!;
+    if (kn.chunks.length >= 24) return;
+    kn.chunks.push({ i, x, y, vx: dir * rand(40, 120), vy: rand(-180, -90), rot: 0, vr: rand(-8, 8), t: 0, s });
+  }
+  private knUpdateChunks(dt: number): void {
+    const kn = this.kn!;
+    for (const c of kn.chunks) { c.t += dt; c.x += c.vx * dt; c.vy += 340 * dt; c.y += c.vy * dt; c.rot += c.vr * dt; }
+    if (kn.chunks.length) compact(kn.chunks, (c) => c.t < 1.6 && c.y < H + 30);
+    if (kn.rubble) kn.rubble.t += dt;
+  }
+  private knDrawChunks(): void {
+    const kn = this.kn!;
+    const g = this.g;
+    if (kn.rubble && kn.img) {
+      const f = KF.d4;
+      const w = KN_CW * KN_K, h = KN_CH * KN_K;
+      g.drawImage(kn.img, (f % KN_COLS) * KN_CW, Math.floor(f / KN_COLS) * KN_CH, KN_CW, KN_CH, Math.round((kn.rubble.x - w / 2) * R) / R, Math.round((kn.rubble.y - h / 2) * R) / R, w, h);
+    }
+    if (!kn.deb || !kn.chunks.length) return;
+    const P = kn.deb.height;
+    for (const c of kn.chunks) {
+      g.globalAlpha = clamp(1.6 - c.t, 0, 1);
+      g.save();
+      g.translate(c.x, c.y);
+      g.rotate(c.rot);
+      const sz = (P / 2) * c.s * 0.62;
+      g.drawImage(kn.deb, c.i * P, 0, P, P, -sz / 2, -sz / 2, sz, sz);
+      g.restore();
+    }
+    g.globalAlpha = 1;
+  }
+  /** 매 프레임: 그릴 동작 프레임 · 경직 · 방패 막기 · 창 박힘 · 분노 김 */
+  private knTick(e: Enemy, b: BossState, dt: number): void {
+    const kn = this.kn!;
+    kn.f = this.knFrame(b);
+    kn.stagT = Math.max(0, kn.stagT - dt);
+    kn.breakT = Math.max(0, kn.breakT - dt);
+    kn.guardTxt -= dt;
+    kn.guard = b.mode === 'atk' && ((b.atk === 'kPress' && b.at < 2.6) || (b.atk === 'kBash' && b.at < 2.0));
+    kn.stuck = b.mode === 'atk' && ((b.atk === 'kThrust' && b.at >= 0.45 && b.at < 0.85) || (b.atk === 'sig' && b.at >= 5.0 && b.at < 5.4));
+    if (kn.broke && b.mode !== 'dying' && b.mode !== 'enter') {
+      kn.steamT -= dt;
+      if (kn.steamT <= 0) {
+        kn.steamT = 0.2;
+        const [hx, hy] = KN_HELM[kn.f] ?? [0, -16];
+        this.addFx('smoke', e.x + hx + rand(-12, 12), e.y + hy - 8, 0.45, 0.8, -32);
+        if (Math.random() < 0.6) this.part(e.x + rand(-30, 30), e.y + rand(-20, 40), rand(-10, 10), rand(-50, -20), 0.5, Math.random() < 0.5 ? '#ff8a30' : '#ff4a20', 2, -20);
+      }
+    }
+  }
+  private knFrame(b: BossState): number {
+    const kn = this.kn!;
+    if (b.mode === 'dying') { const t = b.dyingT; return t < 1 ? KF.d1 : t < 1.8 ? KF.d2 : t < 2.7 ? KF.d3 : KF.d4; }
+    const p2 = kn.broke;
+    if (kn.breakT > 0) return KF.stagger;
+    if (b.mode === 'tele' || b.mode === 'atk') {
+      const tele = b.mode === 'tele';
+      const at = b.at;
+      switch (b.atk) {
+        case 'kPress': return tele || at < 2.6 ? KF.press : KF.idle;
+        case 'kBash': return tele || at < 2.3 ? KF.rBash : KF.rIdle;
+        case 'kThrust': if (tele || at < 0) return p2 ? KF.rPower : KF.windup; return at < 0.85 ? (p2 ? KF.rThrust : KF.charge) : p2 ? KF.rIdle : KF.idle;
+        case 'kSlam':
+          if (tele) return p2 ? KF.rPower : KF.slamUp;
+          if (p2) return at < 0.4 ? KF.rBash : at < 0.5 ? KF.rPower : at < 1.0 ? KF.rBash : KF.rIdle;
+          return at < 0.6 ? KF.slamHit : KF.idle;
+        case 'sig':
+          if (tele || at < 2.4) return KF.rFinal;
+          return at < 3.0 ? KF.rIdle : at < 4.5 ? KF.rPower : at < 5.4 ? KF.rBash : KF.rIdle;
+        default: return tele ? (p2 ? KF.rPower : KF.windup) : p2 ? KF.rIdle : KF.idle;
+      }
+    }
+    if (kn.stagT > 0) return p2 ? KF.rIdle : KF.stagger;
+    return p2 ? KF.rIdle : KF.idle;
+  }
+  /** 페이즈 전환: 2 = 갑옷 파괴(분노) · 3 = 최후의 발악 */
+  private knPhase(e: Enemy, b: BossState, phase: number): void {
+    const kn = this.kn!;
+    this.rageT = 0; // 일반 'RAGE MODE' 띠 대신 기사 전용 배너 (기사 그림을 두 줄로 덮지 않게)
+    if (!kn.broke && phase >= 2) {
+      kn.broke = true;
+      kn.breakT = 1.1;
+      b.rest = 2.0;
+      for (const p of this.en) if (p.kind === 'part' && p.parent === e && !p.dead && p.pdef?.cell === 0) this.killPart(p, false);
+      for (const i of [0, 1, 2, 3, 4, 10, 0, 3, 1]) this.knChunk(e.x + rand(-24, 24), e.y + rand(-24, 20), i, Math.random() < 0.5 ? -1 : 1, rand(0.8, 1.2));
+      this.kick(0.8, 0.12);
+      this.flashWhite = Math.max(this.flashWhite, 0.45);
+      this.addFx('ring', e.x, e.y, 2.4, 0.45);
+      this.addFx('ring', e.x, e.y + 56, 1.8, 0.5);
+      this.knDust(e.x, e.y + 58, 5, 1.3);
+      sfx('boomM');
+      this.banner = { text: 'ARMOR BREAK!', sub: '분노 — 더 빠르고 거칠어진다!', t: 1.5, col: '#ff9a40' };
+    }
+    if (phase >= 3 && !kn.fin) {
+      kn.fin = true;
+      b.sigDue = true;
+      b.rest = Math.max(b.rest, 1.2);
+      this.banner = { text: '최후의 발악!', sub: '창의 비 — 비어 있는 통로로!', t: 1.4, col: '#ff5a5a' };
+    }
+    if (phase < 3) b.sigDue = false;
+  }
+  /** 평소 이동: 쿵쿵 걷는 좌우 이동 (분노 땐 더 넓고 빠르게) · 창 돌진 예고 중엔 플레이어 줄을 따라감 */
+  private knMove(e: Enemy, b: BossState, dt: number): void {
+    const kn = this.kn!;
+    if (b.mode === 'atk' && (KN_ATK.includes(b.atk) || b.atk === 'sig')) return; // 큰 동작은 공격 안에서 움직임
+    const p2 = kn.broke;
+    let tx = W / 2 + Math.sin(b.life * (p2 ? 1.0 : 0.7)) * (p2 ? 44 : 34);
+    const ty = this.restOf(b.def);
+    let k = b.mode === 'atk' ? 0.4 : 1;
+    if (b.mode === 'tele' && b.atk === 'kThrust') {
+      if (b.teleT > 0.35) b.tx = clamp(this.px, 52, W - 52);
+      tx = b.tx;
+      k = 2;
+    }
+    if (b.mode === 'tele' && (b.atk === 'kSlam' || b.atk === 'sig')) k = 0.2;
+    if (kn.breakT > 0) k = 0;
+    tx = clamp(tx, 52, W - 52);
+    e.x += (tx - e.x) * Math.min(1, dt * 2.2 * k);
+    e.y += (ty - e.y) * Math.min(1, dt * 2.2 * Math.max(0.4, k));
+  }
+  private knPool(b: BossState): Attack[] {
+    // 정해진 순서로 돌아감 (모든 동작이 한 바퀴 안에 나옴 · 큰 동작 사이에 탄 패턴 하나)
+    return b.phase === 1 ? ['kPress', 'fan', 'kThrust', 'aimBurst', 'kSlam'] : ['kThrust', 'fan', 'kBash', 'kSlam', 'aimBurst'];
+  }
+  /** 예고 시간: 기사 동작은 모두 길게 (읽고 피할 수 있게) */
+  private knTele(atk: Attack | '', b: BossState): number {
+    const p2 = b.phase >= 2;
+    switch (atk) {
+      case 'kThrust': return p2 ? 0.8 : 1.0;
+      case 'kSlam': return p2 ? 0.65 : 0.8;
+      case 'kPress': case 'kBash': return 0.5;
+      case 'sig': return 1.4;
+      default: return 0.6;
+    }
+  }
+  private knAttack(e: Enemy, b: BossState, dt: number, every: (sec: number) => boolean): boolean {
+    const kn = this.kn!;
+    const p2 = kn.broke;
+    const kind = b.def.bullet;
+    const at = b.at;
+    const rest = this.restOf(b.def);
+    const once = (bit: number, t: number): boolean => { if (!(b.n & bit) && at >= t) { b.n |= bit; return true; } return false; };
+    switch (b.atk) {
+      case 'kPress': case 'kBash': {
+        // 방패 압박: 방패를 든 채 내려오며 정면 탄을 막음 → 옆(창 쪽)으로 돌거나 물러날 때를 노림
+        const bash = b.atk === 'kBash';
+        const T = bash ? 2.0 : 2.6;
+        const yMax = H * (bash ? 0.46 : 0.42);
+        if (at < T) {
+          const tx = clamp(this.px, 60, W - 60);
+          e.x += clamp(tx - e.x, -1, 1) * (bash ? 30 : 18) * dt;
+          e.y += (yMax - e.y) * Math.min(1, dt * (bash ? 1.5 : 0.8));
+          if (every(bash ? 0.4 : 0.55)) {
+            this.knDust(e.x + rand(-24, 24), e.y + 60, 1, 0.8);
+            sfx('boomS', 0.22, 0.6);
+            // 창끝(화면 왼쪽)에서 조준탄
+            const sx = e.x - 26, sy = e.y - 12;
+            const a = this.aimAt(sx, sy);
+            if (bash) for (const d of [-0.22, 0, 0.22]) this.shoot(sx, sy, a + d, 74, 'needle');
+            else this.shoot(sx, sy, a, 64, 'needle');
+          }
+        } else e.y += (rest - e.y) * Math.min(1, dt * 2.4);
+        if (bash && once(1, T)) {
+          // 방패 밀치기: 아래로 부채꼴 (탄 사이 간격 넉넉)
+          const c = this.cnt(7, true);
+          for (let i = 0; i < c; i++) this.shoot(e.x + 20, e.y + 30, Math.PI / 2 + (i - (c - 1) / 2) * 0.21, 60, kind);
+          this.kick(0.3, 0.04);
+          sfx('bossHit', 1, 0.6);
+          this.addFx('ring', e.x + 20, e.y + 30, 1.3, 0.3);
+        }
+        return at > T + 0.6;
+      }
+      case 'kThrust': {
+        // 창 돌진: 예고(경고선) → 일직선 내리꽂기 → 창이 박혀 잠깐 빈틈 → 복귀 (분노 땐 2연속)
+        if (at < 0) {
+          if (at < -0.3) b.tx = clamp(this.px, 52, W - 52);
+          e.x += (b.tx - e.x) * Math.min(1, dt * 4);
+          e.y += (rest - e.y) * Math.min(1, dt * 3);
+          return false;
+        }
+        const bottom = H - 95;
+        if (at < 0.45) {
+          e.x += (b.tx - e.x) * Math.min(1, dt * 6);
+          e.y = Math.min(bottom, e.y + 300 * dt);
+          if (at < 0.05 && once(4, 0)) sfx('bossHit', 0.8, 1.4);
+        }
+        if ((e.y >= bottom || at >= 0.45) && once(1, 0)) {
+          this.kick(0.4, 0.05);
+          sfx('bossHit', 1.2, 0.6);
+          this.knDust(e.x, e.y + 60, 4, 1.2);
+          this.addFx('ring', e.x, e.y + 62, 1.5, 0.35);
+          this.debris(e.x, e.y + 60, 10, ['#8a5a2a', '#5a4a3a', '#d8a040']);
+          if (p2) for (const s of [-1, 1]) for (let k = 0; k < 3; k++) this.shoot(e.x + s * 18, e.y + 50, s < 0 ? Math.PI + 0.15 + k * 0.2 : -0.15 - k * 0.2, 52, kind);
+        }
+        if (at >= 0.85 && at < 1.5) e.y += (rest - e.y) * Math.min(1, dt * 2.6);
+        if (at >= 1.5) {
+          if (p2 && !(b.n & 2)) { b.n = 2; b.at = -0.7; sfx('gaugeFull', 0.35, 0.8); return false; }
+          return true;
+        }
+        return false;
+      }
+      case 'kSlam': {
+        // 방패 내려찍기: 짧은 진동 · 먼지 · 충격선 + 틈이 있는 충격파 (분노 땐 틈이 다른 2번째 파동)
+        const fy = e.y + 56;
+        const wave = (spd: number, gap: number): void => {
+          const c = this.cnt(p2 ? 18 : 16);
+          for (let i = 0; i < c; i++) {
+            const a = (i / (c - 1)) * Math.PI;
+            if (Math.abs(Math.atan2(Math.sin(a - gap), Math.cos(a - gap))) < 0.42) continue;
+            this.shoot(e.x, fy, a, spd, 'wave');
+          }
+        };
+        if (once(1, 0)) {
+          b.tx = clamp(this.aimAt(e.x, fy) + rand(-0.15, 0.15), 0.45, Math.PI - 0.45); // 첫 파동의 틈은 고나 쪽
+          wave(52, b.tx);
+          this.kick(0.55, 0.07);
+          sfx('boomM');
+          sfx('armorBreak', 0.5, 0.7);
+          this.knDust(e.x, fy, 5, 1.3);
+          this.addFx('ring', e.x, fy, 2.4, 0.45);
+          this.addFx('ring', e.x, fy, 1.3, 0.3);
+          this.debris(e.x, fy, 14, ['#8a5a2a', '#5a4a3a', '#d8a040']);
+          buzz(40);
+        }
+        if (p2 && once(2, 0.5)) {
+          const g2 = clamp(b.tx + (Math.random() < 0.5 ? -1 : 1) * 0.45, 0.45, Math.PI - 0.45);
+          wave(58, g2);
+          this.kick(0.35, 0.04);
+          sfx('boomS');
+          this.addFx('ring', e.x, fy, 2.0, 0.4);
+          this.knDust(e.x, fy, 3, 1);
+        }
+        if (at > 0.6) e.y += (rest - e.y) * Math.min(1, dt * 2);
+        return at > (p2 ? 1.6 : 1.3);
+      }
+    }
+    return true;
+  }
+  /** 최후의 발악: 창의 비(경고 → 안전 통로 2칸만 남기고 창이 쏟아짐) → 다 지나간 뒤 방패 대돌진 */
+  private knFinal(e: Enemy, b: BossState, dt: number): boolean {
+    const kn = this.kn!;
+    const at = b.at;
+    const rest = this.restOf(b.def);
+    const once = (bit: number, t: number): boolean => { if (!(b.n & bit) && at >= t) { b.n |= bit; return true; } return false; };
+    const cw = W / KN_LANES;
+    if (once(1, 0)) { kn.safe = Math.floor(rand(0, KN_LANES - 1)); sfx('warn', 0.8); b.sub = 0; }
+    if (at >= 1.1 && at < 2.3) {
+      b.sub -= dt;
+      if (b.sub <= 0) {
+        b.sub += 0.12;
+        for (let i = 0; i < KN_LANES; i++) {
+          if (i === kn.safe || i === kn.safe + 1) continue;
+          for (const o of [0.28, 0.72]) this.newEB(i * cw + cw * o + rand(-2, 2), -6, 0, this.spd(225), 3, 'needle');
+        }
+      }
+    }
+    if (once(2, 1.1)) { sfx('boomS', 0.6); this.kick(0.25); }
+    if (at < 2.4 && Math.random() < 0.5) this.part(e.x + rand(-40, 40), e.y + rand(-30, 50), 0, rand(-60, -20), 0.5, Math.random() < 0.5 ? '#ff5a3a' : '#ffb040', 2, -20);
+    if (at < 3.0) e.y += (rest - e.y) * Math.min(1, dt * 2);
+    else if (at < 4.5) {
+      // 방패 대돌진 예고 (창이 모두 지나간 뒤): 플레이어 줄을 따라가다 0.3초 전 고정
+      if (at < 4.2) b.tx = clamp(this.px, 52, W - 52);
+      e.x += (b.tx - e.x) * Math.min(1, dt * 4);
+      e.y += (rest - e.y) * Math.min(1, dt * 3);
+      if (once(8, 3.0)) sfx('gaugeFull', 0.4, 0.7);
+    } else if (at < 5.4) {
+      const bottom = H - 95;
+      e.x += (b.tx - e.x) * Math.min(1, dt * 6);
+      e.y = Math.min(bottom, e.y + 320 * dt);
+      if (e.y >= bottom && once(4, 4.5)) {
+        this.kick(0.6, 0.08);
+        sfx('boomM');
+        this.knDust(e.x, e.y + 60, 6, 1.4);
+        this.addFx('ring', e.x, e.y + 60, 2.2, 0.45);
+        this.debris(e.x, e.y + 56, 16, ['#8a5a2a', '#5a4a3a', '#d8a040']);
+        buzz([40, 30, 60]);
+      }
+    } else e.y += (rest - e.y) * Math.min(1, dt * 2.4);
+    return at > 6.2;
+  }
+  /** 격파: 갈라짐(빛) → 갑옷 폭발(파편) → 무너짐(먼지) → 잔해 → 승리 */
+  private knDying(e: Enemy, b: BossState, dt: number): void {
+    const kn = this.kn!;
+    if (b.dyingT === 0) b.n = 0;
+    b.dyingT += dt;
+    const t = b.dyingT;
+    const once = (bit: number, tt: number): boolean => { if (!(b.n & bit) && t >= tt) { b.n |= bit; return true; } return false; };
+    e.y += (this.restOf(b.def) + 4 - e.y) * Math.min(1, dt * 1.5);
+    if (t < 1.0) {
+      if (Math.random() < 0.5) this.part(e.x + rand(-30, 30), e.y + rand(-30, 40), rand(-60, 60), rand(-90, -20), 0.4, Math.random() < 0.5 ? '#fff8d0' : '#ffd040', 2, 120);
+      if (Math.random() < 0.07) this.addBoom(e.x + rand(-30, 30), e.y + rand(-30, 30), 0.6, 0);
+      this.shake = Math.max(this.shake, 0.1 * settings.shake);
+    }
+    if (once(1, 1.0)) {
+      this.flashWhite = Math.max(this.flashWhite, 0.55);
+      this.kick(0.9, 0.1);
+      this.addBoom(e.x, e.y, 1.6, 0);
+      this.addFx('ring', e.x, e.y, 2.6, 0.5);
+      for (let i = 0; i < 11; i++) this.knChunk(e.x + rand(-16, 16), e.y + rand(-22, 22), i, i % 2 ? 1 : -1, rand(0.9, 1.3));
+      this.debris(e.x, e.y, 24, ['#d8a040', '#5a5a66', '#8a5a2a']);
+      sfx('boomL');
+      buzz([60, 30, 90], 0);
+    }
+    if (t >= 1.0 && t < 1.8 && Math.random() < 0.14) this.addBoom(e.x + rand(-34, 34), e.y + rand(-30, 30), rand(0.6, 1.0), 0);
+    if (once(2, 1.8)) {
+      this.knDust(e.x, e.y + 56, 6, 1.5);
+      for (let i = 0; i < 8; i++) this.addFx('smoke', e.x + rand(-40, 40), e.y + rand(10, 50), rand(0.8, 1.2), rand(0.7, 1.1), -rand(10, 30));
+      sfx('boomM', 0.8);
+      this.kick(0.35);
+    }
+    if (t > 1.8 && t < 2.7 && Math.random() < 0.3) this.addFx('smoke', e.x + rand(-36, 36), e.y + rand(20, 55), 0.7, 0.9, -18);
+    if (once(4, 2.7)) {
+      sfx('boomS', 0.6);
+      this.knDust(e.x, e.y + 58, 3, 1);
+      this.banner = { text: 'VICTORY!', sub: '철벽 똥기사 격파', t: 1.6, col: '#ffe34a' };
+    }
+    if (t > 2.7 && Math.random() < 0.12) this.addFx('smoke', e.x + rand(-30, 30), e.y + 40, 0.6, 1.0, -20);
+    if (t > 3.9) {
+      e.dead = true;
+      this.score += e.score;
+      this.floatText(e.x, e.y - 20, `${e.score}`, '#ffe34a');
+      for (let i = 0; i < 30; i++) {
+        const a = (i / 30) * TAU;
+        this.part(e.x, e.y + 20, Math.cos(a) * rand(50, 140), Math.sin(a) * rand(50, 140) - 40, 1.1, i % 3 ? '#ffd040' : '#fff8d0', 2, 60);
+      }
+      this.addFx('ring', e.x, e.y + 30, 2.0, 0.45);
+      for (let i = 0; i < 8; i++) this.items.push({ x: e.x + rand(-30, 30), y: e.y + rand(-20, 10), kind: 'cookie', age: 0, alive: true });
+      kn.rubble = { x: e.x, y: e.y, t: 0 };
+      this.boss = null;
+      this.finish(true);
+    }
+  }
+  private knCharging(b: BossState): boolean {
+    // 내리꽂기 ~ 박힘 ~ 복귀가 끝날 때까지: 옆으로 피한 고나가 돌아가는 몸에 맞지 않게
+    return b.mode === 'atk' && ((b.atk === 'kThrust' && b.at >= 0) || (b.atk === 'sig' && b.at >= 4.5));
+  }
+  /** 검수 봇용: 사람이 경고선 · 경고 칸을 보고 피하는 것과 같은 판단 */
+  private knBotDanger(e: Enemy, b: BossState, cx: number): number {
+    const lane = (b.atk === 'kThrust' && (b.mode === 'tele' || (b.mode === 'atk' && b.at < 0.85))) || (b.atk === 'sig' && b.mode === 'atk' && b.at >= 3.0 && b.at < 5.4);
+    let c = lane && Math.abs(cx - e.x) < KN_LANE + 8 ? 100 : 0;
+    if (b.atk === 'sig' && b.mode === 'atk' && b.at < 2.4) {
+      const i = Math.floor(cx / (W / KN_LANES));
+      if (i !== this.kn!.safe && i !== this.kn!.safe + 1) c += 60;
+    }
+    return c;
+  }
+  /** 경고 표시 (엔진이 그리는 단순 표시: 경고선 · 충격 고리 · 안전 통로) */
+  private knDrawWarn(e: Enemy, b: BossState): void {
+    const kn = this.kn!;
+    const g = this.g;
+    const blink = Math.floor(this.t * 12) % 2 === 0;
+    const lane = (b.atk === 'kThrust' && (b.mode === 'tele' || (b.mode === 'atk' && b.at < 0))) || (b.atk === 'sig' && b.mode === 'atk' && b.at >= 3.0 && b.at < 4.5);
+    if (lane) {
+      const half = KN_LANE;
+      const top = e.y + 44;
+      g.globalAlpha = blink ? 0.24 : 0.12;
+      g.fillStyle = '#ff3040';
+      g.fillRect(Math.round(e.x - half), Math.round(top), half * 2, H - top);
+      g.globalAlpha = 0.9;
+      g.fillStyle = blink ? '#ff4f6a' : '#ffe0a0';
+      g.fillRect(Math.round(e.x - half), Math.round(top), 1, H - top);
+      g.fillRect(Math.round(e.x + half - 1), Math.round(top), 1, H - top);
+      for (let yy = top + 16 + ((this.t * 60) % 30); yy < H; yy += 30) {
+        g.beginPath(); g.moveTo(e.x - 5, yy); g.lineTo(e.x + 5, yy); g.lineTo(e.x, yy + 5); g.closePath(); g.fill();
+      }
+      g.globalAlpha = 1;
+    }
+    if (b.atk === 'kSlam' && b.mode === 'tele') {
+      const k = clamp(1 - b.teleT / this.knTele('kSlam', b), 0, 1);
+      g.globalAlpha = 0.75;
+      g.strokeStyle = blink ? '#ffb040' : '#fff0c0';
+      g.lineWidth = 1;
+      g.beginPath(); g.ellipse(e.x, e.y + 56, 18 + k * 44, 5 + k * 11, 0, 0, TAU); g.stroke();
+      g.globalAlpha = 1;
+    }
+    if (b.atk === 'sig' && b.mode === 'atk' && b.at < 2.4) {
+      const cw = W / KN_LANES;
+      for (let i = 0; i < KN_LANES; i++) {
+        const x0 = Math.round(i * cw);
+        if (i === kn.safe || i === kn.safe + 1) continue;
+        if (b.at < 1.1) {
+          g.globalAlpha = blink ? 0.26 : 0.13;
+          g.fillStyle = '#ff2a3a';
+          g.fillRect(x0 + 1, 40, Math.round(cw) - 2, H - 40);
+          g.globalAlpha = 0.95;
+          g.fillStyle = '#ff6a7a';
+          const cx = x0 + cw / 2;
+          g.beginPath(); g.moveTo(cx - 5, 44); g.lineTo(cx + 5, 44); g.lineTo(cx, 51); g.closePath(); g.fill();
+        }
+      }
+      // 안전 통로: 금색 테두리 + SAFE
+      const sx = Math.round(kn.safe * cw);
+      g.globalAlpha = 0.85;
+      g.fillStyle = '#ffe34a';
+      g.fillRect(sx, 40, 1, H - 40);
+      g.fillRect(Math.round(sx + cw * 2) - 1, 40, 1, H - 40);
+      g.globalAlpha = 1;
+      if (b.at < 2.0) this.text('SAFE', sx + cw, 56, '#ffe34a', 'center', 9);
+    }
+  }
+  private drawKnight(e: Enemy, b: BossState): void {
+    const kn = this.kn!;
+    const g = this.g;
+    const im = kn.img!;
+    const f = (kn.f = this.knFrame(b));
+    this.knDrawWarn(e, b);
+    let sx = 0;
+    if (b.mode === 'dying' && b.dyingT < 1.0) sx = Math.sin(e.age * 60) * 1.5;
+    else if (b.mode === 'tele') sx = Math.sin(e.age * 70) * 0.8;
+    if (kn.stagT > 0 || kn.breakT > 0) sx = Math.sin(e.age * 55) * 1.6;
+    const bob = b.mode === 'idle' && kn.stagT <= 0 ? -Math.abs(Math.sin(b.life * (kn.broke ? 5 : 3.4))) * 1.5 : 0;
+    const recoil = e === this.boss ? Math.round(this.bossRecoil) : 0;
+    const w = KN_CW * KN_K, h = KN_CH * KN_K;
+    const x = Math.round((e.x + sx - w / 2) * R) / R;
+    const y = Math.round((e.y + bob - recoil - h / 2) * R) / R;
+    const cx = (f % KN_COLS) * KN_CW, cy = Math.floor(f / KN_COLS) * KN_CH;
+    // 발밑 그림자 (땅에 서 있는 느낌)
+    g.globalAlpha = 0.3;
+    g.fillStyle = '#120818';
+    g.beginPath(); g.ellipse(e.x, e.y + 62, f >= KF.d3 ? 46 : 34, 6, 0, 0, TAU); g.fill();
+    g.globalAlpha = 1;
+    g.drawImage(im, cx, cy, KN_CW, KN_CH, x, y, w, h);
+    if (e.flash > 0) { g.globalAlpha = 0.26; g.drawImage(whiteOf(this.a, im), cx, cy, KN_CW, KN_CH, x, y, w, h); g.globalAlpha = 1; }
+    if (kn.breakT > 0.7) { g.globalAlpha = (kn.breakT - 0.7) * 1.6; g.drawImage(whiteOf(this.a, im), cx, cy, KN_CW, KN_CH, x, y, w, h); g.globalAlpha = 1; }
+    // 방패 막기 중: 방패 가장자리 반짝임 (정면 탄은 막힌다는 신호)
+    const sh = KN_SHIELD[f];
+    if (kn.guard && sh) {
+      g.globalAlpha = 0.4 + 0.3 * Math.sin(this.t * 14);
+      g.strokeStyle = '#ffe9a0';
+      g.lineWidth = 1;
+      g.beginPath(); g.arc(e.x + sh[0], e.y + sh[1] + bob, sh[2] + 2, Math.PI * 0.1, Math.PI * 0.9); g.stroke();
+      g.globalAlpha = 1;
+    }
+    if (kn.stuck) this.text('빈틈!', e.x, e.y - 50, Math.floor(this.t * 10) % 2 ? '#fff4a0' : '#ff9a40', 'center', 9);
+    // 바이저가 깨진 뒤: 투구 안 약점에 붉은 고리
+    if (b.weakMul > 1.5 && b.mode !== 'dying' && !this.en.some((p) => p.kind === 'part' && p.parent === e && !p.dead && p.pdef?.fx?.cover)) {
+      const wk = this.knWeak(kn);
+      const pul = 0.5 + 0.5 * Math.sin(this.t * 7);
+      if (b.exposedT && b.exposedT > 0) b.exposedT -= 1 / 60;
+      g.strokeStyle = (b.exposedT ?? 0) > 0 ? '#ffffff' : '#ff4060';
+      g.globalAlpha = 0.5 + 0.4 * pul;
+      g.lineWidth = 1.5;
+      g.beginPath(); g.arc(e.x + wk.dx + sx, e.y + wk.dy + bob - recoil, wk.r + 2 + pul * 2, 0, TAU); g.stroke();
+      g.globalAlpha = 1;
+      if ((b.exposedT ?? 0) > 1.5) this.text('WEAK!', e.x + wk.dx, e.y + wk.dy - wk.r - 12, '#ff6f8a', 'center', 9);
     }
   }
 
@@ -2450,7 +3050,10 @@ export class SkyEngine {
         }
         return b.at > 3.6;
       }
+      case 'kPress': case 'kBash': case 'kThrust': case 'kSlam':
+        return this.knAttack(e, b, dt, every);
       case 'sig':
+        if (this.knOf(e)) return this.knFinal(e, b, dt);
         return this.runSig(e, b, my, dt);
       default:
         return true;
@@ -2736,6 +3339,7 @@ export class SkyEngine {
   private updateFx(dt: number): void {
     for (const c of this.chunks) { c.t += dt; c.x += c.vx * dt; c.vy += 320 * dt; c.y += c.vy * dt; c.rot += c.vr * dt; }
     if (this.chunks.length) compact(this.chunks, (c) => c.t < 1.4 && c.y < H + 40);
+    if (this.kn) this.knUpdateChunks(dt);
     for (const p of this.parts) {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
@@ -2790,6 +3394,7 @@ export class SkyEngine {
 
   /** 장갑 파손: 체력 80·60·40·20% 마다 큰 파열 + 그 자리에서 계속 연기·불꽃 */
   private checkArmor(e: Enemy): void {
+    if (this.knOf(e)) return; // 기사는 갑옷 파괴 연출이 따로 (2페이즈 진입)
     const frac = e.hp / e.max;
     const next = this.armorStage < 4 && frac <= 0.8 - this.armorStage * 0.2;
     if (!next || !this.bs || this.bs.mode === 'dying' || e !== this.boss) return;
@@ -2831,10 +3436,20 @@ export class SkyEngine {
         if (p.pdef.fx.armor) dmg *= p.pdef.fx.armor;
         if (p.pdef.fx.cover) covered = true;
       }
-      const wk = b.def.weak;
+      const kn = this.knOf(e);
+      const wk = kn ? this.knWeak(kn) : b.def.weak;
       const weak = !covered && !!wk && (hx - e.x - wk.dx) ** 2 + (hy - e.y - wk.dy) ** 2 < wk.r * wk.r;
+      // 기사: 맞은 자리(방패 막기 · 방패 · 갑옷 · 맨몸)마다 피해와 반응이 다름
+      const zone = kn && !weak && src !== 'beam' && src !== 'bomb' ? this.knZone(e, kn, hx, hy) : '';
+      if (kn) {
+        if (zone === 'guard') dmg *= 0.12;
+        else if (zone === 'shield') dmg *= 0.5;
+        else if (zone === 'body') dmg *= kn.stuck ? 1.35 : 1.1;
+        else if (kn.stuck) dmg *= 1.25;
+      }
       if (src !== 'beam' && src !== 'bomb') {
-        if (weak) {
+        if (zone) this.knHitFx(e, kn!, zone, hx, hy, strong);
+        else if (weak) {
           dmg *= b.weakMul;
           this.addFx('weak', hx, hy, strong ? 1.6 : 1.15, 0.24);
           if (Math.random() < 0.35) this.addFx('ring', hx, hy, 0.55, 0.2);
@@ -2849,7 +3464,8 @@ export class SkyEngine {
         }
       } else if (Math.random() < 0.3) this.addFx('metal', hx, hy, 1.1, 0.2);
       if (e === this.boss) {
-        if (this.bossFlashCd <= 0) {
+        // 기사: 몸 전체 흰 번쩍임은 강공격에만 (계속 맞을 때 그림이 하얗게 바래 보이지 않게 · 일반 탄은 맞은 자리 불똥으로)
+        if (this.bossFlashCd <= 0 && (strong || !b.kn)) {
           e.flash = strong ? 0.07 : 0.035;
           this.bossFlashCd = strong ? 0.1 : 0.2;
         }
@@ -2910,7 +3526,7 @@ export class SkyEngine {
           // 중간보스 격파 보상: P 1개 (무기 진화의 확실한 기회)
           this.items.push({ x: e.x, y: e.y, kind: 'star', age: 0, alive: true });
         }
-        this.bossSay(`${b.def.name} 격파!`, '#ffe34a');
+        if (!b.kn) this.bossSay(`${b.def.name} 격파!`, '#ffe34a'); // 기사는 무너진 뒤 VICTORY 배너
         this.talk(b.def.mid ? 'midDown' : 'bossDown');
         this.kick(1, 0.12);
         buzz([60, 40, 60], 0);
@@ -2968,7 +3584,15 @@ export class SkyEngine {
     const pd = p.pdef;
     const b = p.parent ? this.bsOf(p.parent) : null;
     // 부서진 자리에 파손 그림이 그대로 남음 (응가 팩 부위)
-    if (pd && b && pd.cell != null) {
+    const pkn = p.parent ? this.knOf(p.parent) : null;
+    if (pkn && pd) {
+      // 기사 부위: 원화 파편(어깨 판금 · 바이저)이 튕겨 나감 + 본체 경직
+      this.knChunk(p.x, p.y, pd.cell === 2 ? 9 : 0, Math.sign(p.dx ?? 1) || 1, 1.1);
+      this.knChunk(p.x, p.y, pd.cell === 2 ? 10 : 4, -(Math.sign(p.dx ?? 1) || 1), 0.8);
+      pkn.stagT = 0.6;
+      this.addFx('ring', p.x, p.y, 1.4, 0.35);
+      if (pd.fx?.cover || pd.fx?.weak) b!.exposedT = 3;
+    } else if (pd && b && pd.cell != null) {
       b.wrecks.push({ dx: p.dx ?? 0, dy: p.dy ?? 0, cell: pd.cell + 1, k: pd.k });
       // 떨어져 나가는 조각: 부서지기 전 모습이 회전하며 튕겨 떨어짐 (본체엔 파손 그림이 남음)
       if (this.chunks.length < 6) this.chunks.push({ cell: pd.cell, x: p.x, y: p.y, vx: Math.sign(p.dx ?? 1) * rand(40, 80), vy: rand(-140, -90), rot: 0, vr: rand(-6, 6), k: pd.k * 0.8, t: 0 });
@@ -3118,7 +3742,8 @@ export class SkyEngine {
     // 순서가 있는 무늬: 바위 무리 · 중형 바위 · 수정 · 성벽 · 포탑 · (가끔) 대형 화석 — 화면이 너무 붐비지 않게 간격 2.6~4초
     const pat = n % 9 === 4 ? 'fossil' : ['rocks', 'rockm', 'crystal', 'wall', 'rocks', 'base', 'rockm', 'crystal'][n % 8];
     this.terrT = pat === 'fossil' ? 6.5 : pat === 'wall' ? 4.2 : rand(2.6, 3.6);
-    if (pat === 'rocks') { [rand(24, 60), rand(70, 110), rand(120, W - 24)].forEach((x) => this.spawnRock(x, -14)); return; }
+    // 안전 통로 보장: 바위 무리는 5칸 중 한 칸(가운데 쪽)을 반드시 비움 → 바위를 안 부숴도 지나갈 길(약 46px)이 항상 있음
+    if (pat === 'rocks') { const sl = [24, 60, 96, 132, 158]; const gap = 1 + Math.floor(Math.random() * 3); sl.filter((_, i) => i !== gap).sort(() => Math.random() - 0.5).slice(0, 3).forEach((x) => this.spawnRock(x + rand(-3, 3), -14)); return; }
     if (pat === 'rockm') { const two = Math.random() < 0.5; (two ? [rand(30, 70), rand(110, 150)] : [rand(40, W - 40)]).forEach((x) => this.addT2('rockm', x, -6)); return; }
     if (pat === 'crystal') { [rand(28, 70), rand(110, W - 28)].forEach((x) => this.addT2('crystal', x, -4)); return; }
     if (pat === 'wall') { const left = Math.random() < 0.5; this.addT2('wall', left ? 34 : W - 34, -2); this.spawnRock(left ? W - 40 : 40, -14); return; }
@@ -3178,13 +3803,16 @@ export class SkyEngine {
       if (!t) continue;
       if (t.off) { t.fvy += 260 * dt; t.fy += t.fvy * dt; t.rot += 7 * dt; if (t.fy > r.y + 30 && t.fvy > 0 && t.cd > -9) { t.cd = -10; this.addFx('smoke', t.fx, t.fy, 0.9, 0.5); sfx('boomS', 0.7, 0.9); this.t2fx.push({ k: 'dust', x: t.fx, y: t.fy, t: 0, dur: 0.45, s: 0.8 }); } t.fx += (t.fx < W / 2 ? -1 : 1) * 30 * dt; continue; }
       if (r.dead) continue;
-      // 포탑: 화면 위쪽 60% 안에 있을 때만 · 고나를 겨눈 탄 (예고: 발사 0.35초 전 포구 번쩍)
+      // 포탑: 화면 위쪽 60% 안에 있을 때만. 예고 0.75초 = 조준선이 고나 쪽에 '고정'되어 깜빡 → 그 줄로 발사 (조금만 비켜도 피함)
       t.cd -= dt;
-      if (t.cd <= 0 && r.y > 24 && r.y < H * 0.6 && !this.talking && !this.boss) {
-        t.cd = rand(2.2, 3.0);
-        const ang = Math.atan2(this.py - (r.y - 36), this.px - r.x);
-        this.shoot(r.x, r.y - 36, ang, 82, 'fire');
+      const live = r.y > 24 && r.y < H * 0.6 && !this.talking && !this.boss;
+      if (!live) { t.aim = undefined; if (t.cd < 0.8) t.cd = 0.8; continue; }
+      if (t.cd <= 0.75 && t.aim == null) { t.aim = Math.atan2(this.py - (r.y - 36), this.px - r.x); sfx('gaugeFull', 0.18, 1.6); }
+      if (t.cd <= 0 && t.aim != null) {
+        t.cd = rand(2.4, 3.2);
+        this.shoot(r.x, r.y - 36, t.aim, 78, 'fire');
         this.t2spark(r.x, r.y - 38, 0.8);
+        t.aim = undefined;
       }
     }
     for (const f of this.t2fx) { f.t += dt; f.y += GROUND_V * dt * 0.6; }
@@ -3216,13 +3844,25 @@ export class SkyEngine {
     const t = r.tur; const orb = this.art['enemy-orb'];
     if (t && !t.off && !r.dead && orb) {
       const ow = orb.width / R * 0.62, oh = orb.height / R * 0.62;
-      if (t.cd < 0.35 && t.cd > 0) { g.globalAlpha = 0.5; g.drawImage(whiteOf(this.a, orb), r.x - ow / 2, r.y - 34 - oh * 0.75, ow, oh); g.globalAlpha = 1; }
-      else g.drawImage(orb, Math.round((r.x - ow / 2) * R) / R, Math.round((r.y - 34 - oh * 0.75) * R) / R, ow, oh);
+      g.drawImage(orb, Math.round((r.x - ow / 2) * R) / R, Math.round((r.y - 34 - oh * 0.75) * R) / R, ow, oh);
+      if (t.aim != null && Math.floor(this.t * 14) % 2 === 0) { g.globalAlpha = 0.55; g.drawImage(whiteOf(this.a, orb), r.x - ow / 2, r.y - 34 - oh * 0.75, ow, oh); g.globalAlpha = 1; }
     }
   }
   private drawT2Under(): void { /* 지형 그림자 자리(예약) */ }
   private drawT2Over(): void {
     const g = this.g;
+    // 포탑 조준선: 발사 0.75초 전부터 고정된 방향으로 깜빡이는 점선 (피할 줄이 보이게)
+    for (const r of this.terr) {
+      const t = r.tur;
+      if (!t || t.off || r.dead || t.aim == null) continue;
+      const k = clamp(1 - t.cd / 0.75, 0, 1);
+      const len = 40 + k * 120;
+      const cs = Math.cos(t.aim), sn = Math.sin(t.aim);
+      g.globalAlpha = Math.floor(this.t * 14) % 2 ? 0.85 : 0.45;
+      g.fillStyle = k > 0.7 ? '#ff4a4a' : '#ffb040';
+      for (let d = 8; d < len; d += 7) g.fillRect(Math.round(r.x + cs * d) - 1, Math.round(r.y - 36 + sn * d) - 1, 2, 2);
+      g.globalAlpha = 1;
+    }
     // 떨어지는 포탑
     const orb = this.art['enemy-orb'];
     for (const r of this.terr) { const t = r.tur; if (!t || !t.off || t.cd <= -10 || !orb) continue; const ow = orb.width / R * 0.62, oh = orb.height / R * 0.62; g.save(); g.translate(t.fx, t.fy); g.rotate(t.rot); g.drawImage(orb, -ow / 2, -oh / 2, ow, oh); g.restore(); }
@@ -3291,6 +3931,8 @@ export class SkyEngine {
           hit = Math.abs(b.x - e.x) < 90 && Math.abs(b.y - e.y) < 90 && (this.bossSolid(e, b.x, b.y - 4) || this.bossSolid(e, b.x, b.y) || (b.r > 5 && this.bossSolid(e, b.x, b.y - b.r)));
           if (hit && b.kind === 'charge') { hx = b.x; hy = b.y - b.r * 0.6; }
           else if (hit) hy = this.bossSolid(e, b.x, b.y - 4) ? b.y - 4 : b.y;
+          // 기사: 어깨 · 투구 줄기로 온 탄은 몸통을 스쳐 부위까지 (방패는 못 지나감)
+          if (hit && this.knOf(e) && this.knBypass(e, hx, hy)) continue;
         } else {
           const rr = b.r + e.hr;
           hit = (b.x - e.x) ** 2 + (b.y - e.y) ** 2 < rr * rr;
@@ -3342,8 +3984,8 @@ export class SkyEngine {
       if (e.kind === 'boss') {
         const bm = this.bsOf(e).mode;
         if (bm === 'dying' || bm === 'enter' || bm === 'flee') continue;
-        // 보스 몸통 접촉도 실루엣 기준
-        if (this.bossSolid(e, hx, hy)) this.hurtPlayer('보스몸통');
+        // 보스 몸통 접촉도 실루엣 기준 (기사 돌진 중: 경고선 폭 안에서만 — 펄럭이는 망토 끝에 억울하게 맞지 않게)
+        if (this.bossSolid(e, hx, hy) && !(this.knOf(e) && this.knCharging(this.bsOf(e)) && Math.abs(hx - e.x) > KN_LANE - 2)) this.hurtPlayer('보스몸통');
         continue;
       }
       if (e.kind === 'part') continue;
@@ -3533,6 +4175,7 @@ export class SkyEngine {
     for (const it of this.items) this.drawItem(it.kind, it.x, it.y + Math.round(Math.sin(it.age * 6)), it.age);
     for (const e of this.en) if (e.kind !== 'part') this.drawEnemy(e);
     for (const e of this.en) if (e.kind === 'part') this.drawEnemy(e);
+    if (this.kn) this.knDrawChunks();
     if (this.chunks.length && this.art.parts) {
       const pim = this.art.parts;
       const fw = pim.width / 4;
@@ -4017,6 +4660,7 @@ export class SkyEngine {
 
   /** 보스 그림 반폭·반높이 (화면 안에 머물도록 이동 범위 계산) */
   private bossHalf(def: BossDef): [number, number] {
+    if (this.knReady(def)) return [50, 50]; // 기사 시트: 셀은 넓지만 몸은 가운데 100×100 정도
     const im = this.art[def.art];
     let hw = ((im.width / def.frames) * def.k) / 2;
     let hh = (im.height * def.k) / 2;
@@ -4068,6 +4712,12 @@ export class SkyEngine {
       return;
     }
     if (e.kind === 'part') {
+      if (e.parent && this.knOf(e.parent)) {
+        // 기사 부위: 그림은 본체 원화에 있음 → 체력 막대와 피격 반짝임만
+        if (e.hitT && e.hitT > 0) { const g = this.g; g.globalAlpha = 0.6; g.strokeStyle = '#fff4c0'; g.lineWidth = 1; g.beginPath(); g.arc(e.x, e.y, e.hr * (1 + e.hitT * 2), 0, TAU); g.stroke(); g.globalAlpha = 1; }
+        if (e.hp < e.max) this.hpBar(e.x - 9, e.y - e.hr - 5, 18, e.hp / e.max);
+        return;
+      }
       if (e.pdef?.cell != null) {
         // 보스 고유 부위 (A · B): 본체에 붙은 그림자 · 맞으면 안쪽으로 밀리며 떨림 · 체력이 줄수록 파손 그림이 서서히 드러남
         const fw = im.width / 4;
@@ -4114,6 +4764,7 @@ export class SkyEngine {
       return;
     }
     const b = this.bsOf(e);
+    if (this.knOf(e)) { this.drawKnight(e, b); return; }
     const def = b.def;
     const fw = im.width / def.frames;
     const shakeX = b.mode === 'dying' ? Math.sin(e.age * 60) * 1.5 : b.mode === 'tele' ? Math.sin(e.age * 70) * 0.7 : 0;
